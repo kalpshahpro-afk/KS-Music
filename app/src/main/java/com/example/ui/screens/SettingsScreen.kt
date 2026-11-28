@@ -22,20 +22,30 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Waves
-import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,12 +71,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.audio.AudioOutputType
 import com.example.audio.BuiltInPresetDef
 import com.example.audio.DetectedAudioOutput
 import com.example.audio.ReplayGainMode
 import com.example.audio.StudioDspBridge
 import com.example.audio.formatGainDb
+import com.example.backup.RestoreMode
 import com.example.data.DEFAULT_ARTIST_SEPARATORS
 import com.example.data.EqPresetEntity
 import com.example.data.OutputProfileEntity
@@ -75,7 +87,11 @@ import com.example.ui.components.CompactStudioPill
 import com.example.ui.components.GlassBloomCorner
 import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.LinkOutputPresetDialog
+import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.components.audioOutputIcon
+import com.example.update.AppUpdateConfig
+import com.example.viewmodel.AppUpdateUiState
+import com.example.viewmodel.BackupUiState
 import com.example.ui.theme.DangerRose
 import com.example.ui.theme.ElevatedGlassSurface
 import com.example.ui.theme.LocalStudioLighting
@@ -107,6 +123,16 @@ fun SettingsScreen(
     onSetYoutubeMusicEnabled: (Boolean) -> Unit = {},
     onAcceptYoutubeMusicDisclaimerAndEnable: () -> Unit = {},
     onSetReduceEffects: (Boolean) -> Unit = {},
+    backupUiState: BackupUiState = BackupUiState(),
+    onExportBackupClick: () -> Unit = {},
+    onImportBackupClick: () -> Unit = {},
+    onConfirmRestoreBackup: (RestoreMode) -> Unit = {},
+    onDismissPendingBackupImport: () -> Unit = {},
+    onDismissBackupSummary: () -> Unit = {},
+    appUpdateUiState: AppUpdateUiState = AppUpdateUiState(),
+    onSetAutoCheckUpdates: (Boolean) -> Unit = {},
+    onCheckForUpdatesClick: () -> Unit = {},
+    onOpenUrlInBrowser: (String) -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -116,6 +142,7 @@ fun SettingsScreen(
     }
     var showLinkDialog by remember { mutableStateOf(false) }
     var showYtDisclaimerDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     val activeLinkedProfile = remember(activeOutput, outputProfiles) {
         outputProfiles.find { it.outputKey == activeOutput.outputKey }
     }
@@ -733,6 +760,112 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        // BACKUP & RESTORE SECTION
+        SettingsSectionLabel(text = "BACKUP & RESTORE")
+        GlassmorphicCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            cornerRadius = 20.dp,
+            bloomCorner = GlassBloomCorner.TOP_RIGHT,
+            bloomIntensity = 0.55f,
+            lightweight = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Backup,
+                        contentDescription = null,
+                        tint = lighting.specularHighlight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Backup & restore",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = LuminousWhite
+                        )
+                        Text(
+                            text = "Export or restore playlists, favorites, custom EQ presets, output profiles, lyrics offsets, play stats, and app settings to one JSON file. Audio, album art, lyrics cache, and queue are excluded.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondaryInk
+                        )
+                    }
+                    if (backupUiState.isBusy) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = lighting.specularHighlight
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(lighting.primaryGlow.copy(alpha = 0.22f))
+                            .border(1.dp, lighting.specularHighlight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable(enabled = !backupUiState.isBusy, onClick = onExportBackupClick)
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("settings_export_backup_btn"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Upload,
+                            contentDescription = "Export backup",
+                            tint = lighting.specularHighlight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Export JSON",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LuminousWhite
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ElevatedGlassSurface.copy(alpha = 0.85f))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                            .clickable(enabled = !backupUiState.isBusy, onClick = onImportBackupClick)
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("settings_import_backup_btn"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Import backup",
+                            tint = lighting.specularHighlight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Import JSON",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LuminousWhite
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
         // ENGINE STATUS SECTION
         SettingsSectionLabel(text = "STUDIO DSP ENGINE")
         GlassmorphicCard(
@@ -764,10 +897,209 @@ fun SettingsScreen(
                         color = LuminousWhite
                     )
                     Text(
-                        text = "Sample Rate: ${StudioDspBridge.currentSampleRateHz() / 1000f} kHz · Offline Room v5 · Zero-Permission SAF",
+                        text = "Sample Rate: ${StudioDspBridge.currentSampleRateHz() / 1000f} kHz · Offline Room v6 · Zero-Permission SAF",
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedInk
                     )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // ABOUT & UPDATES SECTION
+        SettingsSectionLabel(text = "ABOUT")
+        GlassmorphicCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            cornerRadius = 20.dp,
+            bloomCorner = GlassBloomCorner.TOP_RIGHT,
+            bloomIntensity = 0.50f,
+            lightweight = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = lighting.specularHighlight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "KS Music v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = LuminousWhite
+                        )
+                        Text(
+                            text = appUpdateUiState.statusMessage
+                                ?: "Self-hosted GitHub Releases updates",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (appUpdateUiState.hasAvailableUpdate) {
+                                lighting.specularHighlight
+                            } else {
+                                SecondaryInk
+                            }
+                        )
+                    }
+                    if (appUpdateUiState.isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = lighting.specularHighlight
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(lighting.primaryGlow.copy(alpha = 0.22f))
+                            .border(1.dp, lighting.specularHighlight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable(
+                                enabled = !appUpdateUiState.isChecking,
+                                onClick = onCheckForUpdatesClick
+                            )
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("settings_check_updates_btn"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Check for updates",
+                            tint = lighting.specularHighlight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (appUpdateUiState.hasAvailableUpdate) "Update Ready" else "Check for updates",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LuminousWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ElevatedGlassSurface.copy(alpha = 0.85f))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                            .clickable {
+                                onOpenUrlInBrowser(AppUpdateConfig.DIRECT_DOWNLOAD_URL)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("settings_download_latest_btn"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInBrowser,
+                            contentDescription = "Download latest APK in browser",
+                            tint = lighting.specularHighlight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Download latest",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LuminousWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0x20FFFFFF))
+
+                SettingsToggleRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    title = "Auto-check on launch",
+                    subtitle = "Checks GitHub at most once every 12 hours while the app is open. Never runs in the background.",
+                    checked = settings.autoCheckUpdates,
+                    onCheckedChange = onSetAutoCheckUpdates,
+                    testTag = "settings_auto_check_updates_toggle"
+                )
+
+                HorizontalDivider(color = Color(0x20FFFFFF))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showLicensesDialog = true }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                        .testTag("settings_open_source_licenses_btn"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Description,
+                        contentDescription = null,
+                        tint = lighting.specularHighlight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Open-source licenses",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = LuminousWhite
+                        )
+                        Text(
+                            text = "Includes NewPipeExtractor v0.27.1 (GPLv3), Media3, Jetpack, OkHttp, and Coil",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondaryInk
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenUrlInBrowser(AppUpdateConfig.REPO_URL) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                        .testTag("settings_github_repo_btn"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Code,
+                        contentDescription = null,
+                        tint = lighting.specularHighlight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "GitHub repository",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = LuminousWhite
+                        )
+                        Text(
+                            text = AppUpdateConfig.REPO_URL,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = lighting.specularHighlight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -838,6 +1170,112 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    backupUiState.pendingPayload?.let { payload ->
+        AlertDialog(
+            onDismissRequest = onDismissPendingBackupImport,
+            containerColor = com.example.ui.theme.MidnightSlate,
+            titleContentColor = LuminousWhite,
+            textContentColor = SecondaryInk,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    tint = lighting.specularHighlight,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Restore Backup?",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Backup v${payload.schemaVersion} (KS Music ${payload.appVersion}): " +
+                            "${payload.playlists.size} playlists, ${payload.favorites.size} favorites, " +
+                            "${payload.customEqPresets.size} custom EQ presets, ${payload.outputProfiles.size} output profiles.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LuminousWhite
+                    )
+                    Text(
+                        text = "Merge keeps your existing playlists, presets, and stats while adding backup data. Replace clears existing playlists, presets, favorites, and play stats before restoring. Unmatched tracks stay queued to auto-resolve when imported later.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryInk
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { onConfirmRestoreBackup(RestoreMode.REPLACE) },
+                        modifier = Modifier.testTag("backup_restore_replace_btn")
+                    ) {
+                        Text("Replace", color = DangerRose)
+                    }
+                    TextButton(
+                        onClick = { onConfirmRestoreBackup(RestoreMode.MERGE) },
+                        modifier = Modifier.testTag("backup_restore_merge_btn")
+                    ) {
+                        Text("Merge", color = lighting.specularHighlight)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissPendingBackupImport,
+                    modifier = Modifier.testTag("backup_restore_cancel_btn")
+                ) {
+                    Text("Cancel", color = SecondaryInk)
+                }
+            }
+        )
+    }
+
+    backupUiState.lastSummary?.let { summary ->
+        AlertDialog(
+            onDismissRequest = onDismissBackupSummary,
+            containerColor = com.example.ui.theme.MidnightSlate,
+            titleContentColor = LuminousWhite,
+            textContentColor = SecondaryInk,
+            title = {
+                Text(
+                    text = "Restore Complete",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = summary.formatSummaryMessage(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = lighting.specularHighlight
+                    )
+                    if (summary.tracksUnmatched > 0) {
+                        Text(
+                            text = "Unmatched entries were saved and will resolve automatically when those tracks are imported later.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondaryInk
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = onDismissBackupSummary,
+                    modifier = Modifier.testTag("backup_summary_ok_btn")
+                ) {
+                    Text("Done", color = lighting.specularHighlight)
+                }
+            }
+        )
+    }
+
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 }
 

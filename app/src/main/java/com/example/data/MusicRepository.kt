@@ -2,12 +2,15 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import com.example.audio.DemoTrackSynthesizer
 import com.example.audio.DspParameterSnapshot
 import com.example.audio.LocalAudioImporter
 import com.example.audio.encodeBandsPayload
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 data class LibraryImportReport(
     val addedCount: Int,
@@ -25,6 +28,7 @@ class MusicRepository(context: Context) {
     private val playlistDao = database.playlistDao()
     private val outputProfileDao = database.outputProfileDao()
     val settingsStore = AudioSettingsStore(appContext)
+    val backupManager = com.example.backup.BackupRestoreManager(database, settingsStore)
     val demoSynthesizer = DemoTrackSynthesizer(appContext)
     private val localImporter = LocalAudioImporter(appContext)
 
@@ -94,12 +98,18 @@ class MusicRepository(context: Context) {
         val rowIds = trackDao.insertIgnoreAll(candidates)
         val added = rowIds.count { it != -1L }
         val duplicates = rowIds.count { it == -1L }
+        if (added > 0) {
+            backupManager.resolvePendingEntriesAgainstLibrary()
+        }
         return LibraryImportReport(
             addedCount = added,
             duplicateCount = duplicates,
             skippedUnsupported = skippedUnsupported
         )
     }
+
+    suspend fun resolvePendingBackupEntries(): Int =
+        backupManager.resolvePendingEntriesAgainstLibrary()
 
     suspend fun markTrackPlayed(trackId: Long) {
         trackDao.markTrackPlayed(trackId, System.currentTimeMillis())
@@ -251,9 +261,85 @@ class MusicRepository(context: Context) {
         )
         val insertedId = trackDao.insertIgnore(entity)
         return if (insertedId > 0L) {
-            entity.copy(id = insertedId)
+            backupManager.resolvePendingEntriesAgainstLibrary()
+            trackDao.getTrackById(insertedId) ?: entity.copy(id = insertedId)
         } else {
             trackDao.getTrackByContentUri(ytUri) ?: entity
         }
+    }
+
+    /**
+     * Inserts/deduplicates remote YouTube Music metadata tracks by videoId and attaches them
+     * in order to a new or existing playlist inside a single Room transaction on Dispatchers.IO.
+     */
+    suspend fun importRemoteSongsIntoPlaylist(
+        playlistName: String,
+        songs: List<com.example.ytmusic.YtSongResult>,
+        existingPlaylistId: Long? = null
+    ): Pair<Long, List<TrackEntity>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        var targetPlaylistId = existingPlaylistId ?: -1L
+        val resolvedTracks = ArrayList<TrackEntity>(songs.size)
+
+        database.withTransaction {
+            if (targetPlaylistId <= 0L) {
+                targetPlaylistId = playlistDao.insertPlaylist(
+                    PlaylistEntity(
+                        name = playlistName.trim().ifBlank { "YouTube Playlist" },
+                        createdAt = now
+                    )
+                )
+            }
+            var nextSortOrder = playlistDao.getMaxSortOrder(targetPlaylistId) + 1
+            val seenVideoIds = HashSet<String>()
+
+            for (song in songs) {
+                if (!seenVideoIds.add(song.videoId)) continue
+                val ytUri = com.example.ytmusic.YouTubeMusicExtractorService.buildYtMediaUri(song.videoId)
+                val existing = trackDao.getTrackByVideoId(song.videoId)
+                    ?: trackDao.getTrackByContentUri(ytUri)
+                val resolved = if (existing != null) {
+                    existing
+                } else {
+                    val entity = TrackEntity(
+                        contentUri = ytUri,
+                        title = song.title,
+                        artist = song.artist,
+                        album = song.album.ifBlank { playlistName.ifBlank { "YouTube Music" } },
+                        durationMs = song.durationMs,
+                        audioFormat = "YT",
+                        artworkPath = null,
+                        artworkResName = null,
+                        isDemo = false,
+                        genre = "YouTube Music",
+                        folderName = "YT Music",
+                        isRemote = true,
+                        remoteVideoId = song.videoId,
+                        thumbnailUrl = song.thumbnailUrl
+                    )
+                    val insertedId = trackDao.insertIgnore(entity)
+                    if (insertedId > 0L) {
+                        entity.copy(id = insertedId)
+                    } else {
+                        trackDao.getTrackByContentUri(ytUri) ?: entity
+                    }
+                }
+                if (resolved.id > 0L) {
+                    playlistDao.addTrackToPlaylist(
+                        PlaylistTrackCrossRef(
+                            playlistId = targetPlaylistId,
+                            trackId = resolved.id,
+                            sortOrder = nextSortOrder++,
+                            addedAt = now
+                        )
+                    )
+                    resolvedTracks.add(resolved)
+                }
+            }
+        }
+        if (resolvedTracks.isNotEmpty()) {
+            backupManager.resolvePendingEntriesAgainstLibrary()
+        }
+        targetPlaylistId to resolvedTracks
     }
 }

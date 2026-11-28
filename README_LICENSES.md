@@ -8,7 +8,7 @@ KS Music includes an optional, **disabled-by-default** experimental YouTube Musi
 - When disabled in **Settings → YouTube Music (experimental)**, KS Music makes zero YouTube network requests and remains 100% offline-functional.
 
 ## NewPipeExtractor (GPLv3)
-KS Music uses **NewPipeExtractor** (`com.github.teamnewpipe:NewPipeExtractor:v0.25.0`), maintained by TeamNewPipe:
+KS Music uses **NewPipeExtractor** (`com.github.teamnewpipe:NewPipeExtractor:v0.27.1`), maintained by TeamNewPipe:
 
 - Repository: https://github.com/TeamNewPipe/NewPipeExtractor
 - License: **GNU General Public License v3.0 (GPLv3)** (https://www.gnu.org/licenses/gpl-3.0.en.html)

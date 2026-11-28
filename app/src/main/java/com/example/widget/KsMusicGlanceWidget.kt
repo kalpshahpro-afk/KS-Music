@@ -128,28 +128,36 @@ object KsMusicWidgetUpdater {
         accentArgb: Int = DEFAULT_ACCENT_ARGB
     ) {
         val appContext = context.applicationContext
-        val existing = readSnapshot(appContext)
-        val candidate = WidgetPlaybackSnapshot(
-            title = track?.title ?: existing.title,
-            artist = track?.artist ?: existing.artist,
-            isPlaying = isPlaying,
-            artworkResName = if (track != null) track.artworkResName else existing.artworkResName,
-            artworkPath = if (track != null) track.artworkPath else existing.artworkPath,
-            accentArgb = accentArgb
-        )
-        if (lastPushedSnapshot == candidate) return
+        val trackTitle = track?.title
+        val trackArtist = track?.artist
+        val hasTrack = track != null
+        val trackArtRes = track?.artworkResName
+        val trackArtPath = track?.artworkPath
 
-        val prefs = appContext.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-        prefs.edit().apply {
-            putString(KEY_TITLE, candidate.title)
-            putString(KEY_ARTIST, candidate.artist)
-            putString(KEY_ART_RES_NAME, candidate.artworkResName)
-            putString(KEY_ART_PATH, candidate.artworkPath)
-            putBoolean(KEY_IS_PLAYING, candidate.isPlaying)
-            putInt(KEY_ACCENT_ARGB, candidate.accentArgb)
-            apply()
+        scope.launch {
+            val existing = readSnapshot(appContext)
+            val candidate = WidgetPlaybackSnapshot(
+                title = trackTitle ?: existing.title,
+                artist = trackArtist ?: existing.artist,
+                isPlaying = isPlaying,
+                artworkResName = if (hasTrack) trackArtRes else existing.artworkResName,
+                artworkPath = if (hasTrack) trackArtPath else existing.artworkPath,
+                accentArgb = accentArgb
+            )
+            if (lastPushedSnapshot == candidate) return@launch
+
+            val prefs = appContext.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+            prefs.edit().apply {
+                putString(KEY_TITLE, candidate.title)
+                putString(KEY_ARTIST, candidate.artist)
+                putString(KEY_ART_RES_NAME, candidate.artworkResName)
+                putString(KEY_ART_PATH, candidate.artworkPath)
+                putBoolean(KEY_IS_PLAYING, candidate.isPlaying)
+                putInt(KEY_ACCENT_ARGB, candidate.accentArgb)
+                apply()
+            }
+            scheduleCoalescedWidgetPush(appContext, candidate)
         }
-        scheduleCoalescedWidgetPush(appContext, candidate)
     }
 
     fun updateFromPlayer(context: Context, player: Player) {
@@ -214,15 +222,16 @@ object KsMusicWidgetUpdater {
 class KsMusicGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = KsMusicWidgetUpdater.readSnapshot(context)
-        val artworkBitmap = withContext(Dispatchers.IO) {
-            loadRoundedArtworkBitmap(
+        val (snapshot, artworkBitmap) = withContext(Dispatchers.IO) {
+            val snap = KsMusicWidgetUpdater.readSnapshot(context)
+            val bmp = loadRoundedArtworkBitmap(
                 context = context,
-                artworkResName = snapshot.artworkResName,
-                artworkPath = snapshot.artworkPath,
+                artworkResName = snap.artworkResName,
+                artworkPath = snap.artworkPath,
                 targetPx = 160,
                 radiusPx = 24f
             )
+            snap to bmp
         }
 
         provideContent {

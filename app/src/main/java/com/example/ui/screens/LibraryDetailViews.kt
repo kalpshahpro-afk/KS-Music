@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -85,6 +86,7 @@ internal fun LibraryCollectionDetailView(
     onToggleFavorite: (TrackEntity) -> Unit,
     onReorderTracks: ((List<TrackEntity>) -> Unit)? = null,
     onRemoveTrackFromCollection: ((TrackEntity) -> Unit)? = null,
+    onDownloadAllRemote: (() -> Unit)? = null,
     bottomContentPadding: Dp
 ) {
     val lighting = LocalStudioLighting.current
@@ -137,6 +139,21 @@ internal fun LibraryCollectionDetailView(
                 )
             }
             if (tracks.isNotEmpty()) {
+                if (onDownloadAllRemote != null && tracks.any { it.isRemote && !it.remoteVideoId.isNullOrBlank() }) {
+                    IconButton(
+                        onClick = onDownloadAllRemote,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("library_detail_download_all_yt")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = "Download all YouTube tracks",
+                            tint = lighting.specularHighlight,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         val shuffled = tracks.shuffled()

@@ -1,5 +1,9 @@
 package com.example.audio
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -12,6 +16,8 @@ import kotlin.math.abs
  * Audio-thread guarantees:
  * - Zero Float boxing (AtomicInteger bit-packed floats).
  * - Zero FloatArray allocations per audio buffer (preallocated ping-pong buffers).
+ * - Lock-free [isWaveformAnalysisActive] flag so DSP skips RMS/3-band waveform math completely
+ *   when the app is backgrounded, the screen is off, Reduce Effects is on, or no waveform is visible.
  */
 object StudioDspBridge {
     const val WAVEFORM_BAR_COUNT = 28
@@ -21,12 +27,79 @@ object StudioDspBridge {
     private val sampleRateRef = AtomicInteger(44100)
     private val peakRmsBits = AtomicInteger(java.lang.Float.floatToRawIntBits(0f))
 
+    // Waveform analysis gating state (updated from UI/Service; read lock-free on audio thread)
+    private val appForegroundFlag = AtomicBoolean(true)
+    private val screenInteractiveFlag = AtomicBoolean(true)
+    private val reduceEffectsFlag = AtomicBoolean(false)
+    private val canvasTrackingEnabledFlag = AtomicBoolean(false)
+    private val visibleWaveformCanvases = AtomicInteger(0)
+    private val waveformAnalysisActiveFlag = AtomicBoolean(true)
+
+    private val _hasVisibleWaveform = MutableStateFlow(false)
+    val hasVisibleWaveform: StateFlow<Boolean> = _hasVisibleWaveform.asStateFlow()
+
     // Double-buffered waveform arrays eliminate per-buffer FloatArray allocations on the audio thread
     private val waveformBuffers = arrayOf(
         FloatArray(WAVEFORM_BAR_COUNT) { idleBarHeight(it, WAVEFORM_BAR_COUNT) },
         FloatArray(WAVEFORM_BAR_COUNT) { idleBarHeight(it, WAVEFORM_BAR_COUNT) }
     )
     private val activeWaveformIdx = AtomicInteger(0)
+
+    private fun recomputeWaveformActive() {
+        val visibleCount = visibleWaveformCanvases.get()
+        val canvasRequirementMet = !canvasTrackingEnabledFlag.get() || visibleCount > 0
+        val active = appForegroundFlag.get() &&
+            screenInteractiveFlag.get() &&
+            !reduceEffectsFlag.get() &&
+            canvasRequirementMet
+        waveformAnalysisActiveFlag.set(active)
+        _hasVisibleWaveform.value = visibleCount > 0
+    }
+
+    /**
+     * Lock-free audio-thread check: true ONLY when foregrounded, screen is on,
+     * Reduce Effects is off, and at least one waveform canvas is currently visible.
+     */
+    fun isWaveformAnalysisActive(): Boolean = waveformAnalysisActiveFlag.get()
+
+    fun setAppForeground(foreground: Boolean) {
+        appForegroundFlag.set(foreground)
+        recomputeWaveformActive()
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        screenInteractiveFlag.set(interactive)
+        recomputeWaveformActive()
+    }
+
+    fun setReduceEffects(reduceEffects: Boolean) {
+        reduceEffectsFlag.set(reduceEffects)
+        recomputeWaveformActive()
+    }
+
+    fun enableCanvasVisibilityTracking() {
+        canvasTrackingEnabledFlag.set(true)
+        recomputeWaveformActive()
+    }
+
+    fun registerWaveformCanvas() {
+        visibleWaveformCanvases.incrementAndGet()
+        recomputeWaveformActive()
+    }
+
+    fun unregisterWaveformCanvas() {
+        visibleWaveformCanvases.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+        recomputeWaveformActive()
+    }
+
+    internal fun resetWaveformGatingForTest(active: Boolean = true) {
+        appForegroundFlag.set(active)
+        screenInteractiveFlag.set(true)
+        reduceEffectsFlag.set(false)
+        canvasTrackingEnabledFlag.set(false)
+        visibleWaveformCanvases.set(0)
+        recomputeWaveformActive()
+    }
 
     fun currentSnapshot(): DspParameterSnapshot = snapshotRef.get()
 

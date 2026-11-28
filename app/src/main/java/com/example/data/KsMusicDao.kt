@@ -67,6 +67,12 @@ interface TrackDao {
         folderName: String
     )
 
+    @Query("UPDATE tracks SET playCount = :playCount, lastPlayedAt = :lastPlayedAt WHERE id = :trackId")
+    suspend fun updateTrackPlayStats(trackId: Long, playCount: Int, lastPlayedAt: Long)
+
+    @Query("UPDATE tracks SET isFavorite = 0, playCount = 0, lastPlayedAt = 0")
+    suspend fun resetAllUserTrackMetadata()
+
     @Query("DELETE FROM tracks WHERE id = :trackId AND isDemo = 0")
     suspend fun deleteImportedTrack(trackId: Long)
 }
@@ -81,6 +87,12 @@ interface EqPresetDao {
 
     @Query("UPDATE eq_presets SET name = :newName WHERE id = :id")
     suspend fun renamePreset(id: Long, newName: String)
+
+    @Query("SELECT * FROM eq_presets ORDER BY createdAt DESC")
+    suspend fun getAllPresetsSnapshot(): List<EqPresetEntity>
+
+    @Query("DELETE FROM eq_presets")
+    suspend fun deleteAllPresets()
 
     @Query("DELETE FROM eq_presets WHERE id = :id")
     suspend fun deletePresetById(id: Long)
@@ -120,6 +132,12 @@ interface LyricsDao {
     @Query("UPDATE lyrics SET offsetMs = :offsetMs WHERE trackId = :trackId")
     suspend fun updateOffsetMs(trackId: Long, offsetMs: Long)
 
+    @Query("SELECT * FROM lyrics WHERE offsetMs != 0")
+    suspend fun getAllNonZeroOffsetLyrics(): List<LyricsEntity>
+
+    @Query("UPDATE lyrics SET offsetMs = 0")
+    suspend fun resetAllOffsets()
+
     @Query("DELETE FROM lyrics WHERE trackId = :trackId")
     suspend fun deleteLyrics(trackId: Long)
 }
@@ -150,6 +168,15 @@ interface PlaylistDao {
 
     @Query("UPDATE playlists SET name = :newName WHERE id = :id")
     suspend fun renamePlaylist(id: Long, newName: String)
+
+    @Query("SELECT * FROM playlists ORDER BY createdAt ASC")
+    suspend fun getAllPlaylistsSnapshot(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_track_cross_ref ORDER BY playlistId ASC, sortOrder ASC")
+    suspend fun getAllCrossRefsSnapshot(): List<PlaylistTrackCrossRef>
+
+    @Query("DELETE FROM playlists")
+    suspend fun deleteAllPlaylists()
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deletePlaylist(id: Long)
@@ -195,8 +222,30 @@ interface OutputProfileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProfile(profile: OutputProfileEntity)
 
+    @Query("SELECT * FROM output_profiles ORDER BY updatedAt DESC")
+    suspend fun getAllProfilesSnapshot(): List<OutputProfileEntity>
+
+    @Query("DELETE FROM output_profiles")
+    suspend fun deleteAllProfiles()
+
     @Query("DELETE FROM output_profiles WHERE outputKey = :outputKey")
     suspend fun deleteProfile(outputKey: String)
 }
+
+@Dao
+interface PendingBackupDao {
+    @Query("SELECT * FROM pending_backup_entries ORDER BY id ASC")
+    suspend fun getAllPending(): List<PendingBackupEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<PendingBackupEntryEntity>)
+
+    @Query("DELETE FROM pending_backup_entries WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM pending_backup_entries")
+    suspend fun deleteAll()
+}
+
 
 

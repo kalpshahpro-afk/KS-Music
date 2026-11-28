@@ -108,4 +108,89 @@ class TwelveBandDspTest {
         assertEquals(2.75f, decoded[5].qFactor, 0.01f)
         assertEquals(DEFAULT_EQ_FREQUENCIES[0], decoded[0].frequencyHz, 0.01f)
     }
+
+    @Test
+    fun flatEqSkipsBiquadsWhileKeepingSoftClipLimiterActive() {
+        StudioDspBridge.resetWaveformGatingForTest(active = true)
+        StudioDspBridge.publishReplayGainDb(0f)
+        val flatSnapshot = DspParameterSnapshot(
+            eqEnabled = true,
+            bands = bandsFromGains(List(12) { 0f }),
+            bassBoost = 0f,
+            treble = 1f / 3f, // 0 dB treble shelf (1/3 * 18 - 6 = 0 dB)
+            preAmpDb = 0f,
+            stereoWidth = 1f,
+            revision = 101L
+        )
+        StudioDspBridge.publishSnapshot(flatSnapshot)
+
+        val processor = TwelveBandDspProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+        processor.flush()
+
+        val frames = 128
+        val input = ByteBuffer.allocateDirect(frames * 2 * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            // Hot input exceeding 0.92 soft-clip threshold
+            input.putFloat(1.5f)
+            input.putFloat(-1.5f)
+        }
+        input.flip()
+
+        processor.queueInput(input)
+        val out = processor.output
+        assertTrue("Flat EQ with 0dB shelves/preamp/RG should skip biquad stages", processor.lastBufferSkippedBiquads)
+        assertEquals(frames * 2 * 4, out.remaining())
+        while (out.hasRemaining()) {
+            val sample = out.float
+            assertTrue("Limiter must still clamp hot peaks below 1.0 even on flat bypass", sample in -1.0f..1.0f)
+            assertTrue("Soft clip should preserve hot signal energy above 0.92", kotlin.math.abs(sample) > 0.92f)
+        }
+    }
+
+    @Test
+    fun waveformComputationStopsWhenAppBackgroundedOrScreenOff() {
+        StudioDspBridge.resetWaveformGatingForTest(active = true)
+        StudioDspBridge.setAppForeground(false)
+        assertFalse(StudioDspBridge.isWaveformAnalysisActive())
+
+        val flatSnapshot = DspParameterSnapshot(
+            eqEnabled = true,
+            bands = bandsFromGains(List(12) { 0f }),
+            bassBoost = 0f,
+            treble = 1f / 3f,
+            preAmpDb = 0f,
+            stereoWidth = 1f,
+            revision = 102L
+        )
+        StudioDspBridge.publishSnapshot(flatSnapshot)
+
+        val processor = TwelveBandDspProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+        processor.flush()
+
+        val frames = 128
+        val input = ByteBuffer.allocateDirect(frames * 2 * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            input.putFloat(0.6f)
+            input.putFloat(0.6f)
+        }
+        input.flip()
+        processor.queueInput(input)
+        assertFalse("DSP must skip waveform/RMS math when backgrounded", processor.lastBufferComputedWaveform)
+
+        // Re-enable foreground + verify screen-off still gates it off
+        StudioDspBridge.setAppForeground(true)
+        StudioDspBridge.setScreenInteractive(false)
+        assertFalse(StudioDspBridge.isWaveformAnalysisActive())
+
+        // Re-enable screen + verify waveform analysis resumes
+        StudioDspBridge.setScreenInteractive(true)
+        assertTrue(StudioDspBridge.isWaveformAnalysisActive())
+        input.rewind()
+        processor.queueInput(input)
+        assertTrue("DSP should resume waveform computation when foreground + screen on", processor.lastBufferComputedWaveform)
+
+        StudioDspBridge.resetWaveformGatingForTest(active = true)
+    }
 }

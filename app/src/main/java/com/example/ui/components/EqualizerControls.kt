@@ -84,6 +84,12 @@ private val ParametricGridLogNorms = floatArrayOf(
     BiquadMath.frequencyToLogNorm(10000f)
 )
 private val DrawCurveLabels = listOf("31", "125", "500", "2k", "8k", "20k")
+private val RightEdgeScrollFadeBrush = Brush.horizontalGradient(
+    listOf(Color.Transparent, Color(0x9906090F))
+)
+private val LeftEdgeScrollFadeBrush = Brush.horizontalGradient(
+    listOf(Color(0x9906090F), Color.Transparent)
+)
 
 /**
  * 12-band Graphic Equalizer studio bay:
@@ -236,11 +242,7 @@ fun GraphicEqualizerCard(
                                     .align(Alignment.CenterEnd)
                                     .width(18.dp)
                                     .fillMaxHeight()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color.Transparent, Color(0x9906090F))
-                                        )
-                                    )
+                                    .background(RightEdgeScrollFadeBrush)
                             )
                         }
                         if (!fitsWithoutScroll && scrollState.canScrollBackward) {
@@ -249,11 +251,7 @@ fun GraphicEqualizerCard(
                                     .align(Alignment.CenterStart)
                                     .width(18.dp)
                                     .fillMaxHeight()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0x9906090F), Color.Transparent)
-                                        )
-                                    )
+                                    .background(LeftEdgeScrollFadeBrush)
                             )
                         }
                     }

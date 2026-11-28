@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -101,8 +103,10 @@ fun StudioWaveformClockDriver(
     isForeground: Boolean,
     reduceEffects: Boolean
 ) {
-    LaunchedEffect(isPlaying, isForeground, reduceEffects) {
-        if (!isForeground || reduceEffects) return@LaunchedEffect
+    val hasVisibleWaveform by StudioDspBridge.hasVisibleWaveform.collectAsStateWithLifecycle()
+
+    LaunchedEffect(isPlaying, isForeground, reduceEffects, hasVisibleWaveform) {
+        if (!isForeground || reduceEffects || !hasVisibleWaveform) return@LaunchedEffect
         if (isPlaying) {
             while (true) {
                 withFrameNanos { nanos ->
@@ -333,6 +337,18 @@ fun LiveWaveformCanvas(
 ) {
     val lighting = LocalStudioLighting.current
     val reduceEffects = LocalReduceEffects.current
+
+    // Track active visible waveform canvases so DSP skips RMS/3-band math & clock stops when none are on screen
+    DisposableEffect(reduceEffects) {
+        if (!reduceEffects) {
+            StudioDspBridge.registerWaveformCanvas()
+        }
+        onDispose {
+            if (!reduceEffects) {
+                StudioDspBridge.unregisterWaveformCanvas()
+            }
+        }
+    }
 
     Canvas(modifier = modifier) {
         if (!reduceEffects) {

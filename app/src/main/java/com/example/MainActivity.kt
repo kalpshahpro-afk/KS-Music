@@ -1,10 +1,13 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
@@ -48,11 +51,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.StudioDspBridge
 import com.example.data.TrackEntity
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.KsRoutes
 import com.example.ui.components.PlaybackOptionsBottomSheet
 import com.example.ui.components.SleepTimerBottomSheet
@@ -63,6 +69,7 @@ import com.example.ui.components.StudioNavigationRail
 import com.example.ui.components.StudioWaveformClockDriver
 import com.example.ui.components.TrackActionsBottomSheet
 import com.example.ui.components.UpNextBottomSheet
+import com.example.ui.components.YtPlaylistImportDialog
 import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -70,27 +77,59 @@ import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.KsMusicTheme
+import com.example.util.JankStatsController
 import com.example.util.PerfTracer
+import com.example.viewmodel.AppUpdateViewModel
 import com.example.viewmodel.EqualizerViewModel
 import com.example.viewmodel.LibraryTab
 import com.example.viewmodel.LyricsViewModel
 import com.example.viewmodel.MusicViewModel
 import com.example.viewmodel.UiSnackbarEvent
 import com.example.viewmodel.YouTubeMusicViewModel
+import com.example.ytmusic.FRIENDLY_YT_EXTRACTION_ERROR
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val pendingSharedText = mutableStateOf<String?>(null)
+    private var jankStatsController: JankStatsController? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         PerfTracer.markActivityCreate()
         super.onCreate(savedInstanceState)
+        StudioDspBridge.enableCanvasVisibilityTracking()
+        jankStatsController = JankStatsController(this)
+        handleIncomingShareIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         setContent {
-            KsMusicAppRoot()
+            KsMusicAppRoot(
+                sharedTextIntent = pendingSharedText.value,
+                onConsumeSharedTextIntent = { pendingSharedText.value = null },
+                onScreenRouteChanged = { route -> jankStatsController?.setScreen(route) },
+                onForegroundChanged = { fg -> jankStatsController?.setEnabled(fg) }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!shared.isNullOrEmpty()) {
+                pendingSharedText.value = shared
+            }
         }
     }
 }
@@ -98,10 +137,15 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun KsMusicAppRoot(
+    sharedTextIntent: String? = null,
+    onConsumeSharedTextIntent: () -> Unit = {},
+    onScreenRouteChanged: (String) -> Unit = {},
+    onForegroundChanged: (Boolean) -> Unit = {},
     musicViewModel: MusicViewModel = viewModel(),
     equalizerViewModel: EqualizerViewModel = viewModel(),
     lyricsViewModel: LyricsViewModel = viewModel(),
-    youTubeMusicViewModel: YouTubeMusicViewModel = viewModel()
+    youTubeMusicViewModel: YouTubeMusicViewModel = viewModel(),
+    appUpdateViewModel: AppUpdateViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val lightingPalette by musicViewModel.lightingPalette.collectAsStateWithLifecycle()
@@ -128,17 +172,28 @@ fun KsMusicAppRoot(
     val outputProfiles by equalizerViewModel.outputProfiles.collectAsStateWithLifecycle()
     val lyricsState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
     val ytUiState by youTubeMusicViewModel.uiState.collectAsStateWithLifecycle()
+    val ytPlaylistImportState by youTubeMusicViewModel.playlistImportState.collectAsStateWithLifecycle()
     val ytActiveDownloads by youTubeMusicViewModel.activeDownloads.collectAsStateWithLifecycle()
+    val backupUiState by musicViewModel.backupUiState.collectAsStateWithLifecycle()
+    val appUpdateUiState by appUpdateViewModel.uiState.collectAsStateWithLifecycle()
 
-    // Track UI foreground state so position polling & waveform animation stop completely in background
+    // Track UI foreground state so position polling, DSP waveform math & JankStats stop completely in background
     var isAppForeground by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         isAppForeground = true
         musicViewModel.setAppForeground(true)
+        StudioDspBridge.setAppForeground(true)
+        onForegroundChanged(true)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         isAppForeground = false
         musicViewModel.setAppForeground(false)
+        StudioDspBridge.setAppForeground(false)
+        onForegroundChanged(false)
+    }
+
+    LaunchedEffect(appSettings.reduceEffects) {
+        StudioDspBridge.setReduceEffects(appSettings.reduceEffects)
     }
 
     // Single shared ~30fps waveform clock driving all LiveWaveformCanvas draw phases without recomposing UI
@@ -148,13 +203,15 @@ fun KsMusicAppRoot(
         reduceEffects = appSettings.reduceEffects
     )
 
-    // Defer non-critical startup work (demo seeding, queue restore, AudioDeviceCallback, DataStore hydrate)
+    // Defer non-critical startup work (demo seeding, queue restore, DataStore hydrate, update cleanup/check)
     // until after the very first frame is drawn.
     LaunchedEffect(Unit) {
         withFrameNanos { }
         PerfTracer.markFirstFrame()
         musicViewModel.onFirstFrameDrawn()
         equalizerViewModel.onFirstFrameDrawn()
+        appUpdateViewModel.cleanupStaleApks()
+        appUpdateViewModel.maybeAutoCheckOnLaunch(isAppForeground)
     }
 
     // Automatically resolve/cache lyrics whenever the active track or online lookup opt-in changes
@@ -167,12 +224,37 @@ fun KsMusicAppRoot(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Handle Android ACTION_SEND share intents from YouTube / YouTube Music apps
+    LaunchedEffect(sharedTextIntent) {
+        val shared = sharedTextIntent ?: return@LaunchedEffect
+        onConsumeSharedTextIntent()
+        val ytEnabled = withContext(Dispatchers.IO) {
+            musicViewModel.repository.settingsStore.settingsFlow.first().youtubeMusicEnabled
+        }
+        if (!ytEnabled) {
+            snackbarHostState.showSnackbar(
+                message = "Enable YouTube Music in Settings to import YouTube playlists.",
+                duration = SnackbarDuration.Short
+            )
+        } else {
+            val extractedUrl = com.example.ytmusic.YouTubePlaylistUrlParser.extractCandidateUrl(shared) ?: shared
+            youTubeMusicViewModel.openPlaylistImportDialog(
+                prefillUrl = extractedUrl,
+                autoStartIfValid = true
+            )
+        }
+    }
+
     // Clean back-stack state inside SharedTransitionLayout so Mini-Player <-> Now Playing
     // supports shared elements AND live PredictiveBackHandler preview
     var currentRoute by remember { mutableStateOf(KsRoutes.HOME) }
     var previousNonPlayerRoute by remember { mutableStateOf(KsRoutes.HOME) }
     var previousRouteBeforeOverlay by remember { mutableStateOf(KsRoutes.HOME) }
     var backPreviewProgress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(currentRoute) {
+        onScreenRouteChanged(currentRoute)
+    }
 
     var showUpNextSheet by remember { mutableStateOf(false) }
     var showPlaybackOptionsSheet by remember { mutableStateOf(false) }
@@ -267,17 +349,114 @@ fun KsMusicAppRoot(
         equalizerViewModel.importAutoEqFile(uri)
     }
 
-    LaunchedEffect(musicViewModel, equalizerViewModel, youTubeMusicViewModel) {
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        musicViewModel.exportBackupToUri(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        musicViewModel.loadBackupFromUri(uri)
+    }
+
+    val openUrlInBrowser: (String) -> Unit = remember(context) {
+        { url ->
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }.onFailure {
+                appUpdateViewModel.onInstallFlowCompleted("No browser app found to open link.")
+            }
+        }
+    }
+
+    val installApkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        // Delete downloaded APK from cacheDir/updates after installer finishes or is dismissed
+        appUpdateViewModel.onInstallFlowCompleted()
+    }
+
+    fun launchApkInstaller(apkFile: java.io.File) {
+        runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            installApkLauncher.launch(installIntent)
+        }.onFailure {
+            appUpdateViewModel.onInstallFlowCompleted(
+                "Couldn't launch package installer. Try downloading in browser instead."
+            )
+        }
+    }
+
+    val unknownSourcesSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+        val pendingApk = appUpdateViewModel.getPendingInstallFile()
+        if (canInstall && pendingApk != null) {
+            launchApkInstaller(pendingApk)
+        } else {
+            appUpdateViewModel.onInstallFlowCompleted(
+                if (!canInstall) "Install permission is required to install the update." else null
+            )
+        }
+    }
+
+    LaunchedEffect(appUpdateViewModel) {
+        appUpdateViewModel.installApkEvents.collect { apkFile ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                runCatching {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                    unknownSourcesSettingsLauncher.launch(permIntent)
+                }.onFailure {
+                    appUpdateViewModel.onInstallFlowCompleted(
+                        "Unable to open install permission settings. Try downloading in browser."
+                    )
+                }
+            } else {
+                launchApkInstaller(apkFile)
+            }
+        }
+    }
+
+    LaunchedEffect(musicViewModel, equalizerViewModel, youTubeMusicViewModel, appUpdateViewModel) {
         val eqEvents = equalizerViewModel.snackbarEvents.map { UiSnackbarEvent(it) }
         val ytEvents = youTubeMusicViewModel.snackbarEvents.map { UiSnackbarEvent(it) }
-        merge(musicViewModel.snackbarEvents, eqEvents, ytEvents).collect { event ->
+        val updateEvents = appUpdateViewModel.snackbarEvents.map { UiSnackbarEvent(it) }
+        merge(musicViewModel.snackbarEvents, eqEvents, ytEvents, updateEvents).collect { event ->
+            val offerUpdateAction = event.actionLabel == null &&
+                event.message.contains(FRIENDLY_YT_EXTRACTION_ERROR, ignoreCase = true) &&
+                appUpdateViewModel.uiState.value.hasAvailableUpdate
+            val effectiveLabel = if (offerUpdateAction) "Update app" else event.actionLabel
             val result = snackbarHostState.showSnackbar(
                 message = event.message,
-                actionLabel = event.actionLabel,
-                duration = if (event.actionLabel != null) SnackbarDuration.Short else SnackbarDuration.Short
+                actionLabel = effectiveLabel,
+                duration = if (effectiveLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                event.onAction?.invoke()
+                if (offerUpdateAction) {
+                    appUpdateViewModel.openUpdateDialog()
+                } else {
+                    event.onAction?.invoke()
+                }
             }
         }
     }
@@ -420,6 +599,16 @@ fun KsMusicAppRoot(
                                                 onYtOpenAlbum = youTubeMusicViewModel::openAlbum,
                                                 onYtCloseAlbum = youTubeMusicViewModel::closeAlbum,
                                                 onYtOpenArtist = youTubeMusicViewModel::openArtist,
+                                                onOpenYtPlaylistImport = {
+                                                    youTubeMusicViewModel.openPlaylistImportDialog()
+                                                },
+                                                onDownloadAllPlaylistRemote = { tracks ->
+                                                    youTubeMusicViewModel.downloadRemoteTracksBatch(tracks) { localTrack ->
+                                                        musicViewModel.onRemoteTrackDownloaded(localTrack)
+                                                    }
+                                                },
+                                                hasAvailableAppUpdate = appUpdateUiState.hasAvailableUpdate,
+                                                onOpenAppUpdate = appUpdateViewModel::openUpdateDialog,
                                                 bottomContentPadding = bottomPadding
                                             )
                                         }
@@ -552,6 +741,32 @@ fun KsMusicAppRoot(
                                                 },
                                                 onAcceptYoutubeMusicDisclaimerAndEnable = musicViewModel::acceptYoutubeMusicDisclaimerAndEnable,
                                                 onSetReduceEffects = musicViewModel::setReduceEffects,
+                                                backupUiState = backupUiState,
+                                                onExportBackupClick = {
+                                                    val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                                                        .format(java.util.Date())
+                                                    exportBackupLauncher.launch("ks_music_backup_$stamp.json")
+                                                },
+                                                onImportBackupClick = {
+                                                    importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                                },
+                                                onConfirmRestoreBackup = { mode ->
+                                                    musicViewModel.confirmRestoreBackup(mode) {
+                                                        equalizerViewModel.reloadFromStore()
+                                                    }
+                                                },
+                                                onDismissPendingBackupImport = musicViewModel::dismissPendingBackupImport,
+                                                onDismissBackupSummary = musicViewModel::dismissBackupSummary,
+                                                appUpdateUiState = appUpdateUiState,
+                                                onSetAutoCheckUpdates = musicViewModel::setAutoCheckUpdates,
+                                                onCheckForUpdatesClick = {
+                                                    if (appUpdateUiState.hasAvailableUpdate) {
+                                                        appUpdateViewModel.openUpdateDialog()
+                                                    } else {
+                                                        appUpdateViewModel.checkForUpdatesManual()
+                                                    }
+                                                },
+                                                onOpenUrlInBrowser = openUrlInBrowser,
                                                 bottomContentPadding = bottomPadding
                                             )
                                         }
@@ -692,6 +907,36 @@ fun KsMusicAppRoot(
                         navigateTo(KsRoutes.LIBRARY)
                     },
                     onDeleteImported = musicViewModel::deleteImportedTrack
+                )
+            }
+
+            if (appSettings.youtubeMusicEnabled && ytPlaylistImportState.isDialogOpen) {
+                YtPlaylistImportDialog(
+                    state = ytPlaylistImportState,
+                    onUrlChange = youTubeMusicViewModel::updatePlaylistImportUrl,
+                    onStartImport = youTubeMusicViewModel::startPlaylistImport,
+                    onCancelImport = youTubeMusicViewModel::cancelPlaylistImport,
+                    onImportMore = youTubeMusicViewModel::importMorePlaylistTracks,
+                    onDownloadAll = {
+                        youTubeMusicViewModel.downloadAllImportedPlaylistTracks { localTrack ->
+                            musicViewModel.onRemoteTrackDownloaded(localTrack)
+                        }
+                    },
+                    onOpenImportedPlaylist = { pid ->
+                        musicViewModel.openLibraryDetail(LibraryTab.PLAYLISTS, pid.toString())
+                        navigateTo(KsRoutes.LIBRARY)
+                    },
+                    onDismiss = youTubeMusicViewModel::dismissPlaylistImportDialog
+                )
+            }
+
+            if (appUpdateUiState.showDialog && appUpdateUiState.availableRelease != null) {
+                AppUpdateDialog(
+                    state = appUpdateUiState,
+                    onDismiss = appUpdateViewModel::dismissUpdateDialog,
+                    onDownloadAndInstall = appUpdateViewModel::startDownloadAndInstall,
+                    onCancelDownload = appUpdateViewModel::cancelDownload,
+                    onOpenInBrowser = openUrlInBrowser
                 )
             }
         }

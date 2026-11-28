@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -441,23 +442,37 @@ fun NowPlayingScreen(
                 ) {
                     val isForward = seekRippleDir > 0
                     Box(modifier = Modifier.fillMaxSize()) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val centerX = if (isForward) size.width * 0.78f else size.width * 0.22f
-                            val maxR = size.minDimension * 0.62f * rippleRadiusAnim.value
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        lighting.specularHighlight.copy(alpha = 0.42f),
-                                        lighting.primaryGlow.copy(alpha = 0.16f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(centerX, size.height / 2f),
-                                    radius = maxR.coerceAtLeast(1f)
-                                ),
-                                radius = maxR,
-                                center = Offset(centerX, size.height / 2f)
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithCache {
+                                    val centerX = if (isForward) size.width * 0.78f else size.width * 0.22f
+                                    val centerY = size.height / 2f
+                                    val baseR = (size.minDimension * 0.62f).coerceAtLeast(1f)
+                                    val rippleBrush = Brush.radialGradient(
+                                        colors = listOf(
+                                            lighting.specularHighlight.copy(alpha = 0.42f),
+                                            lighting.primaryGlow.copy(alpha = 0.16f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset.Zero,
+                                        radius = baseR
+                                    )
+                                    onDrawBehind {
+                                        val s = rippleRadiusAnim.value.coerceAtLeast(0.05f)
+                                        withTransform({
+                                            translate(left = centerX, top = centerY)
+                                            scale(scaleX = s, scaleY = s, pivot = Offset.Zero)
+                                        }) {
+                                            drawCircle(
+                                                brush = rippleBrush,
+                                                radius = baseR,
+                                                center = Offset.Zero
+                                            )
+                                        }
+                                    }
+                                }
+                        )
                         Column(
                             modifier = Modifier
                                 .align(if (isForward) Alignment.CenterEnd else Alignment.CenterStart)

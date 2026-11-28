@@ -33,7 +33,7 @@ class LyricsRepository(
         forceRefresh: Boolean = false
     ): LyricsEntity? = withContext(Dispatchers.IO) {
         val cached = lyricsDao.getLyricsForTrack(track.id)
-        if (cached != null && !forceRefresh) {
+        if (cached != null && cached.text.isNotBlank() && !forceRefresh) {
             return@withContext cached
         }
         val preservedOffset = cached?.offsetMs ?: 0L
@@ -89,7 +89,7 @@ class LyricsRepository(
         }
 
         // If forceRefresh found nothing new, return cached if available
-        if (forceRefresh && cached != null) cached else null
+        if (forceRefresh && cached != null && cached.text.isNotBlank()) cached else null
     }
 
     suspend fun importManualLrc(track: TrackEntity, lrcUri: Uri): LyricsEntity? = withContext(Dispatchers.IO) {

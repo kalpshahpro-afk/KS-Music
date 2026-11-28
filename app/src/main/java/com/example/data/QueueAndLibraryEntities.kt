@@ -79,4 +79,40 @@ data class OutputProfileEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
+@Entity(
+    tableName = "pending_backup_entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["playlistId"]),
+        Index(value = ["contentUri"]),
+        Index(value = ["remoteVideoId"]),
+        Index(value = ["normalizedTitle", "normalizedArtist"])
+    ]
+)
+data class PendingBackupEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val entryType: String, // PLAYLIST_TRACK, FAVORITE, PLAY_STAT, LYRICS_OFFSET
+    val playlistId: Long? = null,
+    val sortOrder: Int = 0,
+    val contentUri: String? = null,
+    val remoteVideoId: String? = null,
+    val normalizedTitle: String,
+    val normalizedArtist: String,
+    val durationMs: Long,
+    val isFavorite: Boolean = false,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L,
+    val lyricsOffsetMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+
 

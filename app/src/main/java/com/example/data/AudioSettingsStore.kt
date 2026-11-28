@@ -51,7 +51,10 @@ data class PersistedAudioSettings(
     val youtubeMusicEnabled: Boolean = false,
     val youtubeMusicDisclaimerAccepted: Boolean = false,
     // Phase 6 Performance fallback (defaults ON on low-RAM devices)
-    val reduceEffects: Boolean = false
+    val reduceEffects: Boolean = false,
+    // Phase 7 In-app update check preferences (default ON, max once per 12h in foreground)
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckMs: Long = 0L
 ) {
     val parsedArtistSeparators: List<String>
         get() = artistSeparatorsRaw
@@ -96,6 +99,8 @@ class AudioSettingsStore(private val context: Context) {
         val YOUTUBE_MUSIC_ENABLED = booleanPreferencesKey("youtube_music_enabled")
         val YOUTUBE_MUSIC_DISCLAIMER_ACCEPTED = booleanPreferencesKey("youtube_music_disclaimer_accepted")
         val REDUCE_EFFECTS = booleanPreferencesKey("reduce_effects")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     }
 
     val settingsFlow: Flow<PersistedAudioSettings> = context.audioPrefsDataStore.data.map { prefs ->
@@ -140,7 +145,9 @@ class AudioSettingsStore(private val context: Context) {
             skipSilenceEnabled = prefs[Keys.SKIP_SILENCE_ENABLED] ?: false,
             youtubeMusicEnabled = prefs[Keys.YOUTUBE_MUSIC_ENABLED] ?: false,
             youtubeMusicDisclaimerAccepted = prefs[Keys.YOUTUBE_MUSIC_DISCLAIMER_ACCEPTED] ?: false,
-            reduceEffects = prefs[Keys.REDUCE_EFFECTS] ?: defaultReduceEffects
+            reduceEffects = prefs[Keys.REDUCE_EFFECTS] ?: defaultReduceEffects,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L
         )
     }
 
@@ -257,4 +264,74 @@ class AudioSettingsStore(private val context: Context) {
             prefs[Keys.REDUCE_EFFECTS] = enabled
         }
     }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.audioPrefsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_CHECK_UPDATES] = enabled
+        }
+    }
+
+    suspend fun setLastUpdateCheckMs(timestampMs: Long) {
+        context.audioPrefsDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = timestampMs.coerceAtLeast(0L)
+        }
+    }
+
+    /**
+     * Applies settings restored from a KS Music backup file.
+     * Security/Policy rule: NEVER auto-enables YouTube Music or modifies the YT Music disclaimer flag.
+     */
+    suspend fun applyRestoredSettings(
+        eqEnabled: Boolean,
+        bandsPayload: String,
+        bassBoost: Float,
+        treble: Float,
+        preAmpDb: Float,
+        stereoWidth: Float,
+        activePresetId: String?,
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+        onlineLyricsEnabled: Boolean,
+        lyricsOverlayEnabled: Boolean,
+        minTrackDurationSec: Int,
+        artistSeparatorsRaw: String,
+        crossfadeDurationSec: Int,
+        crossfadeAutoAdvanceOnly: Boolean,
+        replayGainMode: ReplayGainMode,
+        playbackSpeed: Float,
+        playbackPitch: Float,
+        skipSilenceEnabled: Boolean,
+        reduceEffects: Boolean,
+        autoCheckUpdates: Boolean
+    ) {
+        context.audioPrefsDataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = eqEnabled
+            prefs[Keys.BANDS_PAYLOAD] = bandsPayload
+            prefs[Keys.BASS_BOOST] = bassBoost.coerceIn(0f, 1f)
+            prefs[Keys.TREBLE] = treble.coerceIn(0f, 1f)
+            prefs[Keys.PREAMP_DB] = preAmpDb.coerceIn(-12f, 12f)
+            prefs[Keys.STEREO_WIDTH] = stereoWidth.coerceIn(0f, 2f)
+            if (activePresetId != null) {
+                prefs[Keys.ACTIVE_PRESET_ID] = activePresetId
+            } else {
+                prefs.remove(Keys.ACTIVE_PRESET_ID)
+            }
+            prefs[Keys.SHUFFLE_ENABLED] = shuffleEnabled
+            prefs[Keys.REPEAT_MODE] = repeatMode
+            prefs[Keys.ONLINE_LYRICS_ENABLED] = onlineLyricsEnabled
+            prefs[Keys.LYRICS_OVERLAY_ENABLED] = lyricsOverlayEnabled
+            prefs[Keys.MIN_TRACK_DURATION_SEC] = minTrackDurationSec.coerceIn(0, 600)
+            prefs[Keys.ARTIST_SEPARATORS] = artistSeparatorsRaw.ifBlank { DEFAULT_ARTIST_SEPARATORS }
+            prefs[Keys.CROSSFADE_DURATION_SEC] = crossfadeDurationSec.coerceIn(0, 12)
+            prefs[Keys.CROSSFADE_AUTO_ADVANCE_ONLY] = crossfadeAutoAdvanceOnly
+            prefs[Keys.REPLAYGAIN_MODE] = replayGainMode.name
+            prefs[Keys.PLAYBACK_SPEED] = playbackSpeed.coerceIn(0.5f, 2.0f)
+            prefs[Keys.PLAYBACK_PITCH] = playbackPitch.coerceIn(0.5f, 2.0f)
+            prefs[Keys.SKIP_SILENCE_ENABLED] = skipSilenceEnabled
+            prefs[Keys.REDUCE_EFFECTS] = reduceEffects
+            prefs[Keys.AUTO_CHECK_UPDATES] = autoCheckUpdates
+            // Explicitly NEVER enable Keys.YOUTUBE_MUSIC_ENABLED on restore.
+        }
+    }
 }
+

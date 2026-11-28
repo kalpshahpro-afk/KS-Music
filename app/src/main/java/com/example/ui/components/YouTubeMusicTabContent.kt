@@ -122,6 +122,9 @@ fun YouTubeMusicTabContent(
     onOpenAlbum: (YtAlbumResult) -> Unit,
     onCloseAlbum: () -> Unit,
     onOpenArtist: (YtArtistResult) -> Unit,
+    onOpenPlaylistImport: () -> Unit = {},
+    hasAvailableAppUpdate: Boolean = false,
+    onOpenAppUpdate: () -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -253,13 +256,14 @@ fun YouTubeMusicTabContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Result Category Filter Pills (All / Songs / Albums / Artists)
+            // Result Category Filter Pills (All / Songs / Albums / Artists) + Import Playlist URL
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(
                     YtSearchFilter.ALL to "All",
@@ -274,6 +278,12 @@ fun YouTubeMusicTabContent(
                         testTag = "yt_filter_${filter.name.lowercase()}"
                     )
                 }
+                CompactStudioPill(
+                    text = "+ Playlist URL",
+                    active = false,
+                    onClick = onOpenPlaylistImport,
+                    testTag = "yt_import_playlist_pill"
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -339,31 +349,61 @@ fun YouTubeMusicTabContent(
                                     textAlign = TextAlign.Center
                                 )
                                 Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(lighting.primaryGlow.copy(alpha = 0.24f))
-                                        .border(
-                                            1.dp,
-                                            lighting.specularHighlight.copy(alpha = 0.50f),
-                                            RoundedCornerShape(12.dp)
-                                        )
-                                        .clickable(onClick = onSubmitSearch)
-                                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                                        .testTag("yt_retry_button"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Retry",
-                                        tint = lighting.specularHighlight,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Try Again",
-                                        style = StudioMonoReadoutStyle,
-                                        color = LuminousWhite
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(lighting.primaryGlow.copy(alpha = 0.24f))
+                                            .border(
+                                                1.dp,
+                                                lighting.specularHighlight.copy(alpha = 0.50f),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable(onClick = onSubmitSearch)
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                            .testTag("yt_retry_button"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Retry",
+                                            tint = lighting.specularHighlight,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Try Again",
+                                            style = StudioMonoReadoutStyle,
+                                            color = LuminousWhite
+                                        )
+                                    }
+
+                                    if (hasAvailableAppUpdate &&
+                                        uiState.errorMessage == com.example.ytmusic.FRIENDLY_YT_EXTRACTION_ERROR
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(lighting.specularHighlight.copy(alpha = 0.22f))
+                                                .border(
+                                                    1.dp,
+                                                    lighting.specularHighlight.copy(alpha = 0.75f),
+                                                    RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable(onClick = onOpenAppUpdate)
+                                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                                .testTag("yt_error_update_app_btn"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Update app",
+                                                style = StudioMonoReadoutStyle,
+                                                color = LuminousWhite
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -588,13 +628,15 @@ private fun ActiveDownloadsBanner(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val statusText = if (item.progressFraction >= 0f) {
-                                val pct = (item.progressFraction * 100f).roundToInt()
-                                val mbDone = item.bytesDownloaded / (1024f * 1024f)
-                                val mbTotal = item.totalBytes / (1024f * 1024f)
-                                "$pct% · %.1f / %.1f MB".format(mbDone, mbTotal)
-                            } else {
-                                "Preparing audio stream…"
+                            val statusText = when {
+                                item.isQueued -> "Queued (max 2 concurrent)…"
+                                item.progressFraction >= 0f -> {
+                                    val pct = (item.progressFraction * 100f).roundToInt()
+                                    val mbDone = item.bytesDownloaded / (1024f * 1024f)
+                                    val mbTotal = item.totalBytes / (1024f * 1024f)
+                                    "$pct% · %.1f / %.1f MB".format(mbDone, mbTotal)
+                                }
+                                else -> "Preparing audio stream…"
                             }
                             Text(
                                 text = statusText,

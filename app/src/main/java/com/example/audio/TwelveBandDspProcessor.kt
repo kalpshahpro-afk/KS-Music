@@ -173,6 +173,32 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
         lastAppliedRevision = Long.MIN_VALUE
         lastAppliedReplayGainBits = Int.MIN_VALUE
         parametersSettled = false
+        hasAnyActiveFilter = false
+    }
+
+    private var hasAnyActiveFilter = false
+
+    @Volatile
+    internal var lastBufferSkippedBiquads: Boolean = false
+        private set
+
+    @Volatile
+    internal var lastBufferComputedWaveform: Boolean = false
+        private set
+
+    private fun refreshActiveFilterFlag() {
+        var any = bassShelfFilter.active || trebleShelfFilter.active
+        if (!any) {
+            var idx = 0
+            while (idx < 12) {
+                if (bandFilters[idx].active) {
+                    any = true
+                    break
+                }
+                idx++
+            }
+        }
+        hasAnyActiveFilter = any
     }
 
     private fun extractTargets(snapshot: DspParameterSnapshot, rgBits: Int) {
@@ -232,6 +258,7 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
             BiquadMath.designHighShelfInto(10000.0, smoothedTrebleDb, 0.707, sampleRateHz, coeffScratch)
             trebleShelfFilter.setCoefficientsFromArray(coeffScratch, abs(smoothedTrebleDb) >= 0.01)
 
+            refreshActiveFilterFlag()
             filtersInitialized = true
             parametersSettled = true
         }
@@ -259,6 +286,10 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
             }
         }
 
+        val computeWaveform = StudioDspBridge.isWaveformAnalysisActive()
+        lastBufferComputedWaveform = false
+        lastBufferSkippedBiquads = false
+
         var sumSq = 0.0
         var lowSumSq = 0.0
         var midSumSq = 0.0
@@ -282,75 +313,140 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
             val applyStereo = chCount >= 2 && applyEq && abs(stereoW - 1.0) > 0.001
             val bassActive = bassShelfFilter.active
             val trebleActive = trebleShelfFilter.active
+            val hasRg = abs(rgGain - 1.0) >= 0.0001
+            val hasPreAmp = abs(preAmp - 1.0) >= 0.0001
 
-            var f = 0
-            while (f < totalFrames) {
-                var ch = 0
-                while (ch < chCount) {
-                    val sample = if (isFloat) {
-                        inputBuffer.float.toDouble()
-                    } else {
-                        inputBuffer.short.toDouble() * (1.0 / 32768.0)
-                    }
-                    val leveled = sample * rgGain
-                    dSamples[ch] = leveled
-                    var processed = leveled * preAmp
-                    if (applyEq) {
-                        var b = 0
-                        while (b < 12) {
-                            val filter = bandFilters[b]
-                            if (filter.active) {
-                                processed = filter.processSample(ch, processed)
-                            }
-                            b++
-                        }
-                        if (bassActive) {
-                            processed = bassShelfFilter.processSample(ch, processed)
-                        }
-                        if (trebleActive) {
-                            processed = trebleShelfFilter.processSample(ch, processed)
-                        }
-                    }
-                    fSamples[ch] = processed
-                    ch++
-                }
+            // Skip biquad stages entirely when EQ is bypassed OR completely flat with no pre-amp/shelves/ReplayGain/stereo,
+            // while ALWAYS keeping the soft-clip limiter active.
+            val canUseLimiterOnlyBypass = (!applyEq && !hasRg) ||
+                (!hasAnyActiveFilter && !applyStereo && !hasPreAmp && !hasRg)
 
-                if (applyStereo) {
-                    val mid = 0.5 * (fSamples[0] + fSamples[1])
-                    val side = 0.5 * (fSamples[0] - fSamples[1]) * stereoW
-                    fSamples[0] = mid + side
-                    fSamples[1] = mid - side
-                }
-
-                var monoOut = 0.0
-                ch = 0
-                while (ch < chCount) {
-                    val mixed = dSamples[ch] * dry + fSamples[ch] * wet
-                    val limited = softClip(mixed)
-                    monoOut += limited
+            if (canUseLimiterOnlyBypass) {
+                lastBufferSkippedBiquads = true
+                if (!computeWaveform) {
+                    val totalSamples = totalFrames * chCount
+                    var s = 0
                     if (isFloat) {
-                        outputBuffer.putFloat(limited.toFloat())
+                        while (s < totalSamples) {
+                            outputBuffer.putFloat(softClip(inputBuffer.float.toDouble()).toFloat())
+                            s++
+                        }
                     } else {
-                        val pcm16 = (limited * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
-                        outputBuffer.putShort(pcm16)
+                        while (s < totalSamples) {
+                            val limited = softClip(inputBuffer.short.toDouble() * (1.0 / 32768.0))
+                            outputBuffer.putShort((limited * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
+                            s++
+                        }
                     }
-                    ch++
+                } else {
+                    var f = 0
+                    while (f < totalFrames) {
+                        var monoOut = 0.0
+                        var ch = 0
+                        while (ch < chCount) {
+                            val sample = if (isFloat) {
+                                inputBuffer.float.toDouble()
+                            } else {
+                                inputBuffer.short.toDouble() * (1.0 / 32768.0)
+                            }
+                            val limited = softClip(sample)
+                            monoOut += limited
+                            if (isFloat) {
+                                outputBuffer.putFloat(limited.toFloat())
+                            } else {
+                                outputBuffer.putShort((limited * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
+                            }
+                            ch++
+                        }
+                        if ((f and 3) == 0) {
+                            monoOut *= invChannels
+                            sumSq += monoOut * monoOut
+                            lpState += 0.22 * (monoOut - lpState)
+                            val high = monoOut - prevSampleForDiff
+                            prevSampleForDiff = monoOut
+                            val mid = monoOut - lpState - high * 0.5
+                            lowSumSq += lpState * lpState
+                            midSumSq += mid * mid
+                            highSumSq += high * high
+                            decimatedSamples++
+                        }
+                        f++
+                    }
                 }
+            } else {
+                val runBiquads = applyEq && hasAnyActiveFilter
+                if (!runBiquads) {
+                    lastBufferSkippedBiquads = true
+                }
+                var f = 0
+                while (f < totalFrames) {
+                    var ch = 0
+                    while (ch < chCount) {
+                        val sample = if (isFloat) {
+                            inputBuffer.float.toDouble()
+                        } else {
+                            inputBuffer.short.toDouble() * (1.0 / 32768.0)
+                        }
+                        val leveled = if (hasRg) sample * rgGain else sample
+                        dSamples[ch] = leveled
+                        var processed = if (hasPreAmp) leveled * preAmp else leveled
+                        if (runBiquads) {
+                            var b = 0
+                            while (b < 12) {
+                                val filter = bandFilters[b]
+                                if (filter.active) {
+                                    processed = filter.processSample(ch, processed)
+                                }
+                                b++
+                            }
+                            if (bassActive) {
+                                processed = bassShelfFilter.processSample(ch, processed)
+                            }
+                            if (trebleActive) {
+                                processed = trebleShelfFilter.processSample(ch, processed)
+                            }
+                        }
+                        fSamples[ch] = processed
+                        ch++
+                    }
 
-                // 4x decimated RMS / 3-band energy accumulation cuts waveform CPU cost by 75%
-                if ((f and 3) == 0) {
-                    monoOut *= invChannels
-                    sumSq += monoOut * monoOut
-                    lpState += 0.22 * (monoOut - lpState)
-                    val high = monoOut - prevSampleForDiff
-                    prevSampleForDiff = monoOut
-                    val mid = monoOut - lpState - high * 0.5
-                    lowSumSq += lpState * lpState
-                    midSumSq += mid * mid
-                    highSumSq += high * high
-                    decimatedSamples++
+                    if (applyStereo) {
+                        val mid = 0.5 * (fSamples[0] + fSamples[1])
+                        val side = 0.5 * (fSamples[0] - fSamples[1]) * stereoW
+                        fSamples[0] = mid + side
+                        fSamples[1] = mid - side
+                    }
+
+                    var monoOut = 0.0
+                    ch = 0
+                    while (ch < chCount) {
+                        val mixed = dSamples[ch] * dry + fSamples[ch] * wet
+                        val limited = softClip(mixed)
+                        monoOut += limited
+                        if (isFloat) {
+                            outputBuffer.putFloat(limited.toFloat())
+                        } else {
+                            val pcm16 = (limited * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+                            outputBuffer.putShort(pcm16)
+                        }
+                        ch++
+                    }
+
+                    // 4x decimated RMS / 3-band energy accumulation ONLY when waveform is active & visible
+                    if (computeWaveform && (f and 3) == 0) {
+                        monoOut *= invChannels
+                        sumSq += monoOut * monoOut
+                        lpState += 0.22 * (monoOut - lpState)
+                        val high = monoOut - prevSampleForDiff
+                        prevSampleForDiff = monoOut
+                        val mid = monoOut - lpState - high * 0.5
+                        lowSumSq += lpState * lpState
+                        midSumSq += mid * mid
+                        highSumSq += high * high
+                        decimatedSamples++
+                    }
+                    f++
                 }
-                f++
             }
         } else {
             // Smoothing path: 64-frame sub-blocks with 7ms exponential smoothing, zero heap allocations
@@ -469,6 +565,7 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
                 if (!anyStillMoving) {
                     parametersSettled = true
                 }
+                refreshActiveFilterFlag()
 
                 val invBlock = 1.0 / blockCount.toDouble()
                 val bassActive = bassShelfFilter.active
@@ -536,7 +633,7 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
                         ch++
                     }
 
-                    if (((framesProcessed + f) and 3) == 0) {
+                    if (computeWaveform && ((framesProcessed + f) and 3) == 0) {
                         monoOut *= invChannels
                         sumSq += monoOut * monoOut
                         lpState += 0.22 * (monoOut - lpState)
@@ -554,7 +651,8 @@ class TwelveBandDspProcessor : BaseAudioProcessor() {
             }
         }
 
-        if (decimatedSamples > 0) {
+        if (computeWaveform && decimatedSamples > 0) {
+            lastBufferComputedWaveform = true
             val invSamples = 1.0 / decimatedSamples.toDouble()
             val rms = sqrt(sumSq * invSamples).toFloat().coerceIn(0f, 1f)
             val lowEnergy = (sqrt(lowSumSq * invSamples) * 2.6).toFloat().coerceIn(0f, 1f)

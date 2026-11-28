@@ -15,9 +15,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LyricsEntity::class,
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
-        OutputProfileEntity::class
+        OutputProfileEntity::class,
+        PendingBackupEntryEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class KsMusicDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class KsMusicDatabase : RoomDatabase() {
     abstract fun lyricsDao(): LyricsDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun outputProfileDao(): OutputProfileDao
+    abstract fun pendingBackupDao(): PendingBackupDao
 
     companion object {
         @Volatile
@@ -155,6 +157,44 @@ abstract class KsMusicDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pending_backup_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        entryType TEXT NOT NULL,
+                        playlistId INTEGER DEFAULT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        contentUri TEXT DEFAULT NULL,
+                        remoteVideoId TEXT DEFAULT NULL,
+                        normalizedTitle TEXT NOT NULL,
+                        normalizedArtist TEXT NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        isFavorite INTEGER NOT NULL,
+                        playCount INTEGER NOT NULL,
+                        lastPlayedAt INTEGER NOT NULL,
+                        lyricsOffsetMs INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(playlistId) REFERENCES playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pending_backup_entries_playlistId ON pending_backup_entries(playlistId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pending_backup_entries_contentUri ON pending_backup_entries(contentUri)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pending_backup_entries_remoteVideoId ON pending_backup_entries(remoteVideoId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pending_backup_entries_normalizedTitle_normalizedArtist ON pending_backup_entries(normalizedTitle, normalizedArtist)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): KsMusicDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -162,7 +202,13 @@ abstract class KsMusicDatabase : RoomDatabase() {
                     KsMusicDatabase::class.java,
                     "ks_music_offline.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

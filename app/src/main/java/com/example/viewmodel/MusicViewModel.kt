@@ -23,6 +23,10 @@ import com.example.audio.ReplayGainEngine
 import com.example.audio.ReplayGainMode
 import com.example.audio.ReplayGainTags
 import com.example.audio.StudioDspBridge
+import com.example.backup.BackupParseResult
+import com.example.backup.BackupRestoreSummary
+import com.example.backup.KsMusicBackupPayload
+import com.example.backup.RestoreMode
 import com.example.data.DEFAULT_ARTIST_SEPARATORS
 import com.example.data.MusicRepository
 import com.example.data.PersistedAudioSettings
@@ -105,6 +109,13 @@ data class UiSnackbarEvent(
     val onAction: (() -> Unit)? = null
 )
 
+@Immutable
+data class BackupUiState(
+    val isBusy: Boolean = false,
+    val pendingPayload: KsMusicBackupPayload? = null,
+    val lastSummary: BackupRestoreSummary? = null
+)
+
 /**
  * Low-frequency playback state. High-frequency [playbackPositionMs] (~10Hz) and
  * [sleepTimerRemainingMs] (1Hz) live in dedicated StateFlows so screen roots never
@@ -165,6 +176,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _snackbarEvents = MutableSharedFlow<UiSnackbarEvent>(extraBufferCapacity = 6)
     val snackbarEvents: SharedFlow<UiSnackbarEvent> = _snackbarEvents.asSharedFlow()
+
+    private val _backupUiState = MutableStateFlow(BackupUiState())
+    val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
 
     private val _isAppInForeground = MutableStateFlow(true)
     private val deferredInitStarted = AtomicBoolean(false)
@@ -1387,6 +1401,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onRemoteTrackDownloaded(localTrack: TrackEntity) {
         viewModelScope.launch {
+            repository.resolvePendingBackupEntries()
             val updatedQueue = activeQueueTracks.map { item ->
                 if (item.id == localTrack.id ||
                     (!localTrack.remoteVideoId.isNullOrBlank() && item.remoteVideoId == localTrack.remoteVideoId)
@@ -1633,6 +1648,125 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             repository.deleteImportedTrack(track.id)
             emitSnackbar("Removed \"${track.title}\" from library")
         }
+    }
+
+    // --- Phase 7: Backup & Restore (SAF JSON) ---
+
+    fun exportBackupToUri(uri: Uri?) {
+        if (uri == null) return
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(isBusy = true)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = repository.backupManager.exportBackupJson()
+                    val app = getApplication<Application>()
+                    val out = app.contentResolver.openOutputStream(uri, "wt")
+                        ?: app.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Could not open destination file")
+                    out.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
+                }
+            }
+            _backupUiState.value = _backupUiState.value.copy(isBusy = false)
+            if (result.isSuccess) {
+                emitSnackbar("Backup exported successfully")
+            } else {
+                emitSnackbar("Could not export backup file. Check storage access and try again.")
+            }
+        }
+    }
+
+    fun loadBackupFromUri(uri: Uri?) {
+        if (uri == null) return
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(isBusy = true)
+            val parseResult = withContext(Dispatchers.IO) {
+                val raw = runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                }.getOrNull()
+                if (raw == null) {
+                    BackupParseResult.Invalid("Could not read the selected backup file.")
+                } else {
+                    repository.backupManager.validateBackupJson(raw)
+                }
+            }
+            when (parseResult) {
+                is BackupParseResult.Valid -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        pendingPayload = parseResult.payload
+                    )
+                }
+                is BackupParseResult.Invalid -> {
+                    _backupUiState.value = _backupUiState.value.copy(
+                        isBusy = false,
+                        pendingPayload = null
+                    )
+                    emitSnackbar(parseResult.friendlyMessage)
+                }
+            }
+        }
+    }
+
+    fun dismissPendingBackupImport() {
+        _backupUiState.value = _backupUiState.value.copy(pendingPayload = null)
+    }
+
+    fun dismissBackupSummary() {
+        _backupUiState.value = _backupUiState.value.copy(lastSummary = null)
+    }
+
+    fun confirmRestoreBackup(mode: RestoreMode, onRestored: () -> Unit = {}) {
+        val payload = _backupUiState.value.pendingPayload ?: return
+        viewModelScope.launch {
+            _backupUiState.value = _backupUiState.value.copy(
+                isBusy = true,
+                pendingPayload = null
+            )
+            val result = runCatching {
+                repository.backupManager.restoreBackup(payload, mode)
+            }
+            if (result.isSuccess) {
+                val summary = result.getOrThrow()
+                // Sync active MediaController with restored playback preferences
+                val restoredPrefs = withContext(Dispatchers.IO) {
+                    repository.settingsStore.settingsFlow.first()
+                }
+                mediaController?.let { ctrl ->
+                    ctrl.shuffleModeEnabled = restoredPrefs.shuffleEnabled
+                    ctrl.repeatMode = when (restoredPrefs.repeatMode) {
+                        Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ONE
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_OFF
+                        else -> Player.REPEAT_MODE_ALL
+                    }
+                    ctrl.playbackParameters = PlaybackParameters(
+                        restoredPrefs.playbackSpeed.coerceIn(0.5f, 2.0f),
+                        restoredPrefs.playbackPitch.coerceIn(0.5f, 2.0f)
+                    )
+                    sendSkipSilenceCommand(ctrl, restoredPrefs.skipSilenceEnabled)
+                }
+                _playbackState.value.currentTrack?.let { current ->
+                    applyReplayGainForTrack(current, restoredPrefs.replayGainMode)
+                }
+                onRestored()
+                _backupUiState.value = _backupUiState.value.copy(
+                    isBusy = false,
+                    lastSummary = summary
+                )
+                emitSnackbar(summary.formatSummaryMessage())
+            } else {
+                _backupUiState.value = _backupUiState.value.copy(isBusy = false)
+                emitSnackbar("Restore failed — your library was left unchanged.")
+            }
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { repository.settingsStore.setAutoCheckUpdates(enabled) }
     }
 
     private fun emitSnackbar(message: String) {

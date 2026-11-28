@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.size.Precision
+import com.example.util.DebugMonitors
 import com.example.util.PerfTracer
 
 /**
@@ -16,6 +17,7 @@ class KsMusicApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        DebugMonitors.enableStrictMode()
         PerfTracer.markProcessStart()
     }
 

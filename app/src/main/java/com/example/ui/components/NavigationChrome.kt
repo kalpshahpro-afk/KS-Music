@@ -83,6 +83,10 @@ object KsRoutes {
     const val SETTINGS = "settings"
 }
 
+private val BottomNavScrimBrush = Brush.verticalGradient(
+    listOf(Color.Transparent, ObsidianCanvas.copy(alpha = 0.94f), ObsidianCanvas)
+)
+
 @Immutable
 data class StudioNavTab(
     val route: String,
@@ -271,11 +275,7 @@ fun StudioBottomNavBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, ObsidianCanvas.copy(alpha = 0.94f), ObsidianCanvas)
-                )
-            )
+            .background(BottomNavScrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,

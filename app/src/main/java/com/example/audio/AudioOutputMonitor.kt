@@ -27,14 +27,35 @@ data class DetectedAudioOutput(
 )
 
 /**
- * Monitors active audio output routes via AudioManager.AudioDeviceCallback using
- * ONLY AudioDeviceInfo.type and AudioDeviceInfo.productName — zero extra permissions needed.
+ * Shared singleton monitoring active audio output routes via AudioManager.AudioDeviceCallback
+ * using ONLY AudioDeviceInfo.type and AudioDeviceInfo.productName — zero extra permissions needed.
+ *
+ * Registered ONCE in [KsMusicPlaybackService.onCreate] and unregistered in [KsMusicPlaybackService.onDestroy]
+ * so there are never duplicate callbacks or leaked registrations.
  */
-class AudioOutputMonitor(context: Context) {
+class AudioOutputMonitor private constructor(context: Context) {
+
+    companion object {
+        private val DEFAULT_SPEAKER = DetectedAudioOutput(
+            outputKey = "SPEAKER",
+            type = AudioOutputType.SPEAKER,
+            displayName = "Phone Speaker"
+        )
+
+        @Volatile
+        private var instance: AudioOutputMonitor? = null
+
+        fun getInstance(context: Context): AudioOutputMonitor {
+            return instance ?: synchronized(this) {
+                instance ?: AudioOutputMonitor(context.applicationContext).also { instance = it }
+            }
+        }
+    }
 
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val lock = Any()
 
-    private val _activeOutput = MutableStateFlow(resolveCurrentOutput())
+    private val _activeOutput = MutableStateFlow(DEFAULT_SPEAKER)
     val activeOutput: StateFlow<DetectedAudioOutput> = _activeOutput.asStateFlow()
 
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -47,19 +68,24 @@ class AudioOutputMonitor(context: Context) {
         }
     }
 
+    @Volatile
     private var registered = false
 
     fun start() {
-        if (registered) return
-        registered = true
-        refreshActiveOutput()
-        audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        synchronized(lock) {
+            if (registered) return
+            registered = true
+            refreshActiveOutput()
+            audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        }
     }
 
     fun stop() {
-        if (!registered) return
-        registered = false
-        runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
+        synchronized(lock) {
+            if (!registered) return
+            registered = false
+            runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
+        }
     }
 
     fun refreshActiveOutput() {
@@ -85,11 +111,7 @@ class AudioOutputMonitor(context: Context) {
             return buildOutput(AudioOutputType.BLUETOOTH, btDevice)
         }
 
-        return DetectedAudioOutput(
-            outputKey = "SPEAKER",
-            type = AudioOutputType.SPEAKER,
-            displayName = "Phone Speaker"
-        )
+        return DEFAULT_SPEAKER
     }
 
     private fun buildOutput(type: AudioOutputType, info: AudioDeviceInfo): DetectedAudioOutput {

@@ -76,4 +76,9 @@ object PerfTracer {
         val title = pendingTrackTitle.getAndSet(null).orEmpty()
         Log.d(TAG, "track_tap_to_audio_start: trackId=$expectedId title=\"$title\" elapsed=${elapsed}ms")
     }
+
+    fun logJankyFrame(screen: String, durationMs: Double, states: String) {
+        if (!BuildConfig.DEBUG) return
+        Log.w(TAG, "jank_frame: screen=$screen durationMs=${"%.2f".format(durationMs)} states=[$states]")
+    }
 }

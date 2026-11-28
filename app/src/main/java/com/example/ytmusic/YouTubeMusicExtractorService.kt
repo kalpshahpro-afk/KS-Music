@@ -4,8 +4,11 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -75,6 +78,18 @@ class YouTubeExtractionException(
     val friendlyMessage: String,
     cause: Throwable? = null
 ) : IOException(friendlyMessage, cause)
+
+data class YtPlaylistImportBatch(
+    val playlistId: String,
+    val canonicalUrl: String,
+    val title: String,
+    val songs: List<YtSongResult>,
+    val nextPage: Page?,
+    val totalEstimate: Long
+) {
+    val hasMore: Boolean
+        get() = Page.isValid(nextPage)
+}
 
 /**
  * Short-lived in-memory cache for resolved YouTube audio stream URLs.
@@ -239,6 +254,139 @@ object YouTubeMusicExtractorService {
                 throw YouTubeExtractionException(mapFriendlyError(t), t)
             }
         }
+
+    /**
+     * Fetches up to [maxItems] deduplicated tracks from a public/unlisted YouTube or YouTube Music
+     * playlist using NewPipeExtractor paging on Dispatchers.IO. Supports cooperative cancellation
+     * and continuation via [continuationPage] for "Import more" beyond 500 items.
+     */
+    suspend fun fetchPlaylistBatch(
+        playlistId: String,
+        canonicalUrl: String,
+        existingVideoIds: Set<String> = emptySet(),
+        continuationPage: Page? = null,
+        existingTitle: String? = null,
+        maxItems: Int = 500,
+        onProgress: (loadedInBatch: Int, totalEstimate: Long) -> Unit = { _, _ -> }
+    ): YtPlaylistImportBatch = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val seenIds = HashSet<String>(existingVideoIds)
+        val collected = ArrayList<YtSongResult>(minOf(maxItems, 128))
+        var resolvedTitle = existingTitle?.takeIf { it.isNotBlank() } ?: "YouTube Playlist"
+        var totalEstimate = -1L
+        var currentPage: Page?
+
+        try {
+            currentCoroutineContext().ensureActive()
+            if (continuationPage == null) {
+                val info = PlaylistInfo.getInfo(ServiceList.YouTube, canonicalUrl)
+                resolvedTitle = info.name?.takeIf { it.isNotBlank() } ?: resolvedTitle
+                totalEstimate = info.streamCount
+                val fallbackThumb = info.thumbnails.maxByOrNull { it.width }?.url
+                val fallbackUploader = info.uploaderName.orEmpty().ifBlank { "Unknown Artist" }
+
+                for (item in info.relatedItems) {
+                    if (collected.size >= maxItems) break
+                    val song = item.toYtSong(
+                        albumFallback = resolvedTitle,
+                        artistFallback = fallbackUploader,
+                        thumbFallback = fallbackThumb
+                    ) ?: continue
+                    if (seenIds.add(song.videoId)) {
+                        collected.add(song)
+                    }
+                }
+                onProgress(collected.size, totalEstimate)
+                currentPage = info.nextPage
+            } else {
+                currentPage = continuationPage
+            }
+
+            while (collected.size < maxItems && Page.isValid(currentPage)) {
+                currentCoroutineContext().ensureActive()
+                val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, canonicalUrl, currentPage)
+                val pageItems = more.items.orEmpty()
+                if (pageItems.isEmpty()) {
+                    currentPage = null
+                    break
+                }
+                for (item in pageItems) {
+                    if (collected.size >= maxItems) break
+                    val song = item.toYtSong(
+                        albumFallback = resolvedTitle,
+                        artistFallback = "Unknown Artist",
+                        thumbFallback = null
+                    ) ?: continue
+                    if (seenIds.add(song.videoId)) {
+                        collected.add(song)
+                    }
+                }
+                onProgress(collected.size, totalEstimate)
+                currentPage = more.nextPage
+            }
+
+            if (continuationPage == null && collected.isEmpty()) {
+                throw YouTubeExtractionException(
+                    "This playlist is empty, private, or has no playable tracks."
+                )
+            }
+
+            YtPlaylistImportBatch(
+                playlistId = playlistId,
+                canonicalUrl = canonicalUrl,
+                title = resolvedTitle,
+                songs = collected,
+                nextPage = if (Page.isValid(currentPage)) currentPage else null,
+                totalEstimate = totalEstimate
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: YouTubeExtractionException) {
+            throw e
+        } catch (t: Throwable) {
+            throw YouTubeExtractionException(mapPlaylistFriendlyError(t), t)
+        }
+    }
+
+    private fun StreamInfoItem.toYtSong(
+        albumFallback: String,
+        artistFallback: String,
+        thumbFallback: String?
+    ): YtSongResult? {
+        val vid = extractVideoId(url) ?: return null
+        return YtSongResult(
+            videoId = vid,
+            title = name?.takeIf { it.isNotBlank() } ?: "Untitled Track",
+            artist = uploaderName?.takeIf { it.isNotBlank() } ?: artistFallback,
+            album = albumFallback.ifBlank { "YouTube Music" },
+            durationMs = if (duration > 0) duration * 1000L else 0L,
+            thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url ?: thumbFallback
+        )
+    }
+
+    fun mapPlaylistFriendlyError(throwable: Throwable?): String {
+        if (throwable is YouTubeExtractionException) return throwable.friendlyMessage
+        var current: Throwable? = throwable
+        while (current != null) {
+            when (current) {
+                is UnknownHostException -> return "No internet connection. Check your network and try again."
+                is SocketTimeoutException -> return "Connection timed out while loading playlist."
+            }
+            val msg = current.message.orEmpty().lowercase()
+            when {
+                msg.contains("private") || msg.contains("sign in") || msg.contains("login") ->
+                    return "This playlist is private. Only public or unlisted playlists can be imported."
+                msg.contains("does not exist") || msg.contains("not found") ||
+                    msg.contains("deleted") || msg.contains("404") ||
+                    msg.contains("playlist is not viewable") || msg.contains("unavailable") ->
+                    return "This playlist is unavailable, deleted, or private."
+                msg.contains("unsupported") || msg.contains("not a valid url") ->
+                    return "Unsupported playlist URL. Paste a public or unlisted YouTube playlist link."
+            }
+            current = current.cause
+        }
+        return mapFriendlyError(throwable)
+    }
 
     suspend fun fetchTrackMetadata(videoId: String): YtSongResult = withContext(Dispatchers.IO) {
         ensureInitialized()

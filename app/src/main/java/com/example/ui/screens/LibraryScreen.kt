@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -136,6 +137,10 @@ fun LibraryScreen(
     onYtOpenAlbum: (YtAlbumResult) -> Unit = {},
     onYtCloseAlbum: () -> Unit = {},
     onYtOpenArtist: (YtArtistResult) -> Unit = {},
+    onOpenYtPlaylistImport: () -> Unit = {},
+    onDownloadAllPlaylistRemote: (List<TrackEntity>) -> Unit = {},
+    hasAvailableAppUpdate: Boolean = false,
+    onOpenAppUpdate: () -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -250,6 +255,9 @@ fun LibraryScreen(
                             onRemoveTrackFromCollection = playlistId?.let { pid ->
                                 { track -> onRemoveTrackFromPlaylist(pid, track) }
                             },
+                            onDownloadAllRemote = if (youtubeMusicEnabled) {
+                                { onDownloadAllPlaylistRemote(items) }
+                            } else null,
                             bottomContentPadding = bottomContentPadding
                         )
                     }
@@ -405,9 +413,11 @@ fun LibraryScreen(
                     favoriteTracks = favoriteTracks,
                     playlists = playlists,
                     playlistTrackMap = playlistTrackMap,
+                    youtubeMusicEnabled = youtubeMusicEnabled,
                     onOpenFavorites = { onOpenDetail(LibraryTab.PLAYLISTS, FAVORITES_PLAYLIST_KEY) },
                     onOpenPlaylist = { pid -> onOpenDetail(LibraryTab.PLAYLISTS, pid.toString()) },
                     onCreateClick = { showCreatePlaylistDialog = true },
+                    onImportYtPlaylistClick = onOpenYtPlaylistImport,
                     onRenameClick = { renameTargetPlaylist = it },
                     onDeleteClick = onDeletePlaylist,
                     bottomContentPadding = bottomContentPadding
@@ -441,6 +451,9 @@ fun LibraryScreen(
                     onOpenAlbum = onYtOpenAlbum,
                     onCloseAlbum = onYtCloseAlbum,
                     onOpenArtist = onYtOpenArtist,
+                    onOpenPlaylistImport = onOpenYtPlaylistImport,
+                    hasAvailableAppUpdate = hasAvailableAppUpdate,
+                    onOpenAppUpdate = onOpenAppUpdate,
                     bottomContentPadding = bottomContentPadding
                 )
             }
@@ -771,9 +784,11 @@ private fun PlaylistsTabBody(
     favoriteTracks: List<TrackEntity>,
     playlists: List<PlaylistEntity>,
     playlistTrackMap: Map<Long, List<TrackEntity>>,
+    youtubeMusicEnabled: Boolean,
     onOpenFavorites: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onCreateClick: () -> Unit,
+    onImportYtPlaylistClick: () -> Unit,
     onRenameClick: (PlaylistEntity) -> Unit,
     onDeleteClick: (PlaylistEntity) -> Unit,
     bottomContentPadding: Dp
@@ -789,17 +804,33 @@ private fun PlaylistsTabBody(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Create New Playlist Action
+        // Create New Playlist (+ Import YT Playlist when YT Music is enabled)
         item(key = "create_playlist_btn", contentType = "playlist_action") {
-            ImportActionButton(
-                icon = Icons.Rounded.Add,
-                label = "Create Playlist",
-                onClick = onCreateClick,
-                emphasized = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("create_playlist_button")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ImportActionButton(
+                    icon = Icons.Rounded.Add,
+                    label = "Create Playlist",
+                    onClick = onCreateClick,
+                    emphasized = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("create_playlist_button")
+                )
+                if (youtubeMusicEnabled) {
+                    ImportActionButton(
+                        icon = Icons.Rounded.PlaylistAdd,
+                        label = "Import YT",
+                        onClick = onImportYtPlaylistClick,
+                        emphasized = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("import_yt_playlist_button")
+                    )
+                }
+            }
         }
 
         // Built-in Favorites Playlist

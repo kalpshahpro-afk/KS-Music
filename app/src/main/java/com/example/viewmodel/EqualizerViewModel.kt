@@ -66,7 +66,7 @@ data class EqualizerUiState(
 class EqualizerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MusicRepository(application)
-    private val outputMonitor = AudioOutputMonitor(application)
+    private val outputMonitor = AudioOutputMonitor.getInstance(application)
 
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
@@ -103,9 +103,11 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
      */
     fun onFirstFrameDrawn() {
         if (!initializedAfterFirstFrame.compareAndSet(false, true)) return
-        outputMonitor.start()
 
         viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                outputMonitor.refreshActiveOutput()
+            }
             val saved = withContext(Dispatchers.IO) {
                 repository.settingsStore.settingsFlow.first()
             }
@@ -130,6 +132,33 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
                 val latestCustoms = repository.customPresets.first()
                 handleOutputRouteChanged(newOutput, latestCustoms, silentIfUnlinked = false)
             }
+        }
+    }
+
+    /**
+     * Re-hydrates EQ snapshot, active preset label, and linked output profile from DataStore/Room
+     * after a backup restore completes.
+     */
+    fun reloadFromStore() {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                repository.settingsStore.settingsFlow.first()
+            }
+            val customs = withContext(Dispatchers.IO) {
+                repository.customPresets.first()
+            }
+            val resolvedName = resolvePresetDisplayName(saved.activePresetId, customs)
+            val restoredSnapshot = saved.snapshot.copy(revision = ++revisionCounter)
+
+            activeAutoAppliedOutputKey = null
+            preOutputProfileBaseline = null
+            StudioDspBridge.publishSnapshot(restoredSnapshot)
+            _uiState.value = _uiState.value.copy(
+                snapshot = restoredSnapshot,
+                activePresetId = saved.activePresetId,
+                activePresetName = resolvedName
+            )
+            handleOutputRouteChanged(outputMonitor.activeOutput.value, customs, silentIfUnlinked = true)
         }
     }
 
@@ -538,7 +567,7 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
-        outputMonitor.stop()
+        persistJob?.cancel()
         super.onCleared()
     }
 }
