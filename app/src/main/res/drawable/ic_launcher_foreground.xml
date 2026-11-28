@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft ambient icy-blue glow behind the 5-bar equalizer K inside the 66dp safe zone -->
+    <path android:pathData="M54,18 A36,36 0 1,1 53.99,18 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="35"
+                android:type="radial">
+                <item android:color="#4A8BB8E8" android:offset="0.0" />
+                <item android:color="#1E8BB8E8" android:offset="0.55" />
+                <item android:color="#008BB8E8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft halo strokes around the 5 equalizer bars forming a stylized K -->
+    <group android:name="k_eq_glow">
+        <!-- Bar 1 (Left stem) glow -->
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M30,27 L38,27 C39.7,27 41,28.3 41,30 L41,78 C41,79.7 39.7,81 38,81 L30,81 C28.3,81 27,79.7 27,78 L27,30 C27,28.3 28.3,27 30,27 Z" />
+        <!-- Bar 2 (Inner K waist) glow -->
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M43,43 L49,43 C50.7,43 52,44.3 52,46 L52,62 C52,63.7 50.7,65 49,65 L43,65 C41.3,65 40,63.7 40,62 L40,46 C40,44.3 41.3,43 43,43 Z" />
+        <!-- Bar 3 (Mid K arms) glow -->
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M53.5,35.5 L59.5,35.5 C61.2,35.5 62.5,36.8 62.5,38.5 L62.5,48.5 C62.5,50.2 61.2,51.5 59.5,51.5 L53.5,51.5 C51.8,51.5 50.5,50.2 50.5,48.5 L50.5,38.5 C50.5,36.8 51.8,35.5 53.5,35.5 Z" />
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M53.5,56.5 L59.5,56.5 C61.2,56.5 62.5,57.8 62.5,59.5 L62.5,69.5 C62.5,71.2 61.2,72.5 59.5,72.5 L53.5,72.5 C51.8,72.5 50.5,71.2 50.5,69.5 L50.5,59.5 C50.5,57.8 51.8,56.5 53.5,56.5 Z" />
+        <!-- Bar 4 (Outer K arms) glow -->
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M64,29 L70,29 C71.7,29 73,30.3 73,32 L73,41 C73,42.7 71.7,44 70,44 L64,44 C62.3,44 61,42.7 61,41 L61,32 C61,30.3 62.3,29 64,29 Z" />
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M64,64 L70,64 C71.7,64 73,65.3 73,67 L73,76 C73,77.7 71.7,79 70,79 L64,79 C62.3,79 61,77.7 61,76 L61,67 C61,65.3 62.3,64 64,64 Z" />
+        <!-- Bar 5 (Right K tips) glow -->
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M74.5,24 L80.5,24 C82.2,24 83.5,25.3 83.5,27 L83.5,35 C83.5,36.7 82.2,38 80.5,38 L74.5,38 C72.8,38 71.5,36.7 71.5,35 L71.5,27 C71.5,25.3 72.8,24 74.5,24 Z" />
+        <path
+            android:fillColor="#388BB8E8"
+            android:pathData="M74.5,70 L80.5,70 C82.2,70 83.5,71.3 83.5,73 L83.5,81 C83.5,82.7 82.2,84 80.5,84 L74.5,84 C72.8,84 71.5,82.7 71.5,81 L71.5,73 C71.5,71.3 72.8,70 74.5,70 Z" />
+    </group>
+
+    <!-- Crisp 5 vertical equalizer bars forming the stylized "K" inside the 66dp safe zone (21..87) -->
+    <group android:name="k_eq_bars">
+        <!-- Column 1: Tall left spine of K -->
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M31.5,29 L36.5,29 C37.9,29 39,30.1 39,31.5 L39,76.5 C39,77.9 37.9,79 36.5,79 L31.5,79 C30.1,79 29,77.9 29,76.5 L29,31.5 C29,30.1 30.1,29 31.5,29 Z" />
+        <path
+            android:fillColor="#D9ECFF"
+            android:pathData="M33,31 L35,31 C35.6,31 36,31.4 36,32 L36,76 C36,76.6 35.6,77 35,77 L33,77 C32.4,77 32,76.6 32,76 L32,32 C32,31.4 32.4,31 33,31 Z" />
+
+        <!-- Column 2: Centered waist bar connecting stem to upper & lower arms -->
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M43.5,45 L48.5,45 C49.9,45 51,46.1 51,47.5 L51,60.5 C51,61.9 49.9,63 48.5,63 L43.5,63 C42.1,63 41,61.9 41,60.5 L41,47.5 C41,46.1 42.1,45 43.5,45 Z" />
+        <path
+            android:fillColor="#D9ECFF"
+            android:pathData="M45,47 L47,47 C47.6,47 48,47.4 48,48 L48,60 C48,60.6 47.6,61 47,61 L45,61 C44.4,61 44,60.6 44,60 L44,48 C44,47.4 44.4,47 45,47 Z" />
+
+        <!-- Column 3: Mid split upper & lower K arms -->
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M54.5,37.5 L58.5,37.5 C59.9,37.5 61,38.6 61,40 L61,47 C61,48.4 59.9,49.5 58.5,49.5 L54.5,49.5 C53.1,49.5 52,48.4 52,47 L52,40 C52,38.6 53.1,37.5 54.5,37.5 Z" />
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M54.5,58.5 L58.5,58.5 C59.9,58.5 61,59.6 61,61 L61,68 C61,69.4 59.9,70.5 58.5,70.5 L54.5,70.5 C53.1,70.5 52,69.4 52,68 L52,61 C52,59.6 53.1,58.5 54.5,58.5 Z" />
+
+        <!-- Column 4: Outer ascending & descending K arms -->
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M65,31 L69,31 C70.4,31 71.5,32.1 71.5,33.5 L71.5,39.5 C71.5,40.9 70.4,42 69,42 L65,42 C63.6,42 62.5,40.9 62.5,39.5 L62.5,33.5 C62.5,32.1 63.6,31 65,31 Z" />
+        <path
+            android:fillColor="#8BB8E8"
+            android:pathData="M65,66 L69,66 C70.4,66 71.5,67.1 71.5,68.5 L71.5,74.5 C71.5,75.9 70.4,77 69,77 L65,77 C63.6,77 62.5,75.9 62.5,74.5 L62.5,68.5 C62.5,67.1 63.6,66 65,66 Z" />
+
+        <!-- Column 5: Far-right K terminal peaks with specular sheen -->
+        <path
+            android:fillColor="#A7CEF5"
+            android:pathData="M75.5,26 L79.5,26 C80.9,26 82,27.1 82,28.5 L82,33.5 C82,34.9 80.9,36 79.5,36 L75.5,36 C74.1,36 73,34.9 73,33.5 L73,28.5 C73,27.1 74.1,26 75.5,26 Z" />
+        <path
+            android:fillColor="#A7CEF5"
+            android:pathData="M75.5,72 L79.5,72 C80.9,72 82,73.1 82,74.5 L82,79.5 C82,80.9 80.9,82 79.5,82 L75.5,82 C74.1,82 73,80.9 73,79.5 L73,74.5 C73,73.1 74.1,72 75.5,72 Z" />
+    </group>
+</vector>

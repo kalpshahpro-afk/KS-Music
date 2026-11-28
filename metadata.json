@@ -1,0 +1,6 @@
+{
+  "name": "KS Music",
+  "description": "Studio-grade offline Android music player with a real-time 12-band graphic and parametric DSP equalizer, tactile rotary controls, and dynamic album-art lighting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

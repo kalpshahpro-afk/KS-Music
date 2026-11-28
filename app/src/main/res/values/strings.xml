@@ -1,0 +1,67 @@
+<resources>
+    <string name="app_name">KS Music</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_now_playing">Now Playing</string>
+    <string name="nav_equalizer">Equalizer</string>
+
+    <!-- Home -->
+    <string name="home_subtitle">STUDIO AUDIO ENGINE</string>
+    <string name="home_featured_header">Featured Studio Sessions</string>
+    <string name="home_quick_mixes_header">Quick-Access Mixes</string>
+    <string name="home_recently_played_header">Recently Played</string>
+    <string name="home_eq_active_badge">12-BAND DSP ACTIVE</string>
+    <string name="home_eq_bypass_badge">DIRECT BYPASS</string>
+
+    <!-- Library -->
+    <string name="library_title">Library</string>
+    <string name="library_search_hint">Search tracks, artists, albums…</string>
+    <string name="library_import_files">Import Files</string>
+    <string name="library_import_folder">Import Folder</string>
+    <string name="library_empty_search">No tracks match your search.</string>
+    <string name="library_empty_state">Import MP3, FLAC, WAV, AAC, or OGG files to grow your library.</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_recent">Recent</string>
+    <string name="sort_duration">Duration</string>
+    <string name="sort_format">Format</string>
+
+    <!-- Now Playing -->
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_previous">Previous track</string>
+    <string name="cd_next">Next track</string>
+    <string name="cd_shuffle">Toggle shuffle</string>
+    <string name="cd_repeat">Cycle repeat mode</string>
+    <string name="cd_open_equalizer">Open equalizer</string>
+    <string name="cd_album_art">Album artwork</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_clear_search">Clear search</string>
+
+    <!-- Equalizer -->
+    <string name="eq_title">12-Band Equalizer</string>
+    <string name="eq_mode_graphic">Graphic</string>
+    <string name="eq_mode_parametric">Parametric</string>
+    <string name="eq_draw_curve">Draw Curve</string>
+    <string name="eq_reset_centers">Reset Centers</string>
+    <string name="eq_reset_flat">Flatten</string>
+    <string name="eq_knob_bass">Bass</string>
+    <string name="eq_knob_treble">Treble</string>
+    <string name="eq_knob_preamp">Pre-Amp</string>
+    <string name="eq_knob_stereo">Stereo</string>
+    <string name="eq_presets_title">Sound Profiles</string>
+    <string name="eq_save_preset">Save Preset</string>
+    <string name="eq_rename_preset">Rename Preset</string>
+    <string name="eq_delete_preset">Delete Preset</string>
+    <string name="eq_custom_unsaved">Custom</string>
+    <string name="eq_band_frequency">Frequency</string>
+    <string name="eq_band_gain">Gain</string>
+    <string name="eq_band_q">Q-Factor</string>
+    <string name="eq_master_on">ON</string>
+    <string name="eq_master_off">OFF</string>
+
+    <!-- Home-Screen Widget -->
+    <string name="widget_description">KS Music 4x2 playback controller with album art and Nocturnal Studio Glass styling.</string>
+</resources>
