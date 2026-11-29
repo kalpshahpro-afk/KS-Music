@@ -1,0 +1,331 @@
+name: Build Play Store AAB
+
+# Builds the signed Android App Bundle (.aab) for Google Play from the `playstore` branch.
+# This file must live on the default branch (main) because GitHub only runs `schedule`
+# triggers from there. It always checks out `playstore` and is independent from
+# "Build & Release KS Music" (the GitHub APK releases that the website links to).
+
+on:
+  push:
+    branches: [playstore]
+    paths-ignore:
+      - "**.md"
+  schedule:
+    # Nightly: pick up new NewPipeExtractor releases (only builds/uploads when one is new)
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Force a version like 1.1.0 (leave empty to bump the patch number)"
+        required: false
+        default: ""
+      upload:
+        description: "Upload to Google Play through the API (needs PLAY_SERVICE_ACCOUNT_JSON)"
+        type: boolean
+        default: false
+      record:
+        description: "Do not build: only record this version as already uploaded by hand"
+        type: boolean
+        default: false
+      track:
+        description: "Google Play track for the upload"
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-playstore
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  PACKAGE_NAME: com.aistudio.ksmusic.vqrkmp
+  AAB_NAME: KS-Music-playstore.aab
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      upload: ${{ steps.plan.outputs.upload }}
+      track: ${{ steps.plan.outputs.track }}
+      version: ${{ steps.plan.outputs.version }}
+      code: ${{ steps.plan.outputs.code }}
+      np_latest: ${{ steps.plan.outputs.np_latest }}
+      np_pinned: ${{ steps.plan.outputs.np_pinned }}
+      last_np: ${{ steps.plan.outputs.last_np }}
+    steps:
+      - name: Checkout playstore branch
+        uses: actions/checkout@v4
+        with:
+          ref: playstore
+          fetch-depth: 0
+
+      - name: Decide version and whether to build/upload
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_UPLOAD: ${{ inputs.upload }}
+          INPUT_RECORD: ${{ inputs.record }}
+          INPUT_TRACK: ${{ inputs.track }}
+          VAR_UPLOAD_ENABLED: ${{ vars.PLAY_UPLOAD_ENABLED }}
+          VAR_TRACK: ${{ vars.PLAY_TRACK }}
+        run: |
+          set -euo pipefail
+
+          # State lives in git tags: play-X.Y.Z (annotated; the message records the NewPipeExtractor version)
+          LAST_TAG="$(git tag -l 'play-*' --sort=-v:refname | head -n1 || true)"
+          LAST_NP=""
+          if [ -n "$LAST_TAG" ]; then
+            LAST_NP="$(git tag -l --format='%(contents)' "$LAST_TAG" | grep -oE 'NewPipeExtractor: v[0-9]+(\.[0-9]+)+' | head -n1 | sed 's/^NewPipeExtractor: //')" || true
+          fi
+          GH_LAST="$(gh release view --json tagName -q .tagName 2>/dev/null || true)"
+
+          NP_PINNED="$(grep -E '^newPipeExtractor *=' gradle/libs.versions.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          NP_LATEST="$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest -q .tag_name 2>/dev/null || true)"
+          if ! [[ "$NP_LATEST" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then NP_LATEST=""; fi
+
+          # Version: forced > patch bump of last Play build > current GitHub release version > 1.0.0
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          elif [ -n "$LAST_TAG" ]; then
+            IFS=. read -r MA MI PA <<< "${LAST_TAG#play-}"
+            VERSION="$MA.$MI.$((PA + 1))"
+          elif [ -n "$GH_LAST" ]; then
+            VERSION="${GH_LAST#v}"
+          else
+            VERSION="1.0.0"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version: $VERSION"
+            exit 1
+          fi
+          IFS=. read -r MA MI PA <<< "$VERSION"
+          CODE=$((MA * 1000000 + MI * 1000 + PA))
+
+          UPLOAD=false
+          RECORD=false
+          BUILD=true
+          TRACK="${VAR_TRACK:-internal}"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            TRACK="${INPUT_TRACK:-internal}"
+            if [ "$INPUT_UPLOAD" = "true" ]; then UPLOAD=true; fi
+            if [ "$INPUT_RECORD" = "true" ]; then RECORD=true; fi
+          else
+            if [ "$VAR_UPLOAD_ENABLED" = "true" ]; then UPLOAD=true; fi
+          fi
+          case "$TRACK" in
+            internal|alpha|beta|production) ;;
+            *) echo "::error::Invalid track: $TRACK"; exit 1 ;;
+          esac
+          if [ "$RECORD" = "true" ] && [ "$UPLOAD" = "true" ]; then
+            echo "::error::Choose either upload or record, not both."
+            exit 1
+          fi
+
+          if [ "$EVENT" = "schedule" ]; then
+            if [ "$UPLOAD" != "true" ]; then
+              BUILD=false                      # automatic upload is switched off
+            elif [ -z "$LAST_TAG" ]; then
+              BUILD=false                      # the first Play release is made by hand
+            elif [ -n "$NP_LATEST" ] && [ "$NP_LATEST" = "$LAST_NP" ]; then
+              BUILD=false                      # no new NewPipeExtractor
+            fi
+          fi
+          if [ "$EVENT" = "push" ] && [ -z "$LAST_TAG" ]; then
+            UPLOAD=false                       # nothing is uploaded before the first manual release
+          fi
+          if [ "$RECORD" = "true" ]; then
+            BUILD=false
+          fi
+
+          {
+            echo "build=$BUILD"
+            echo "upload=$UPLOAD"
+            echo "record=$RECORD"
+            echo "track=$TRACK"
+            echo "version=$VERSION"
+            echo "code=$CODE"
+            echo "np_latest=$NP_LATEST"
+            echo "np_pinned=$NP_PINNED"
+            echo "last_np=$LAST_NP"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Plan"
+            echo "- Event: $EVENT"
+            echo "- Last Play build: ${LAST_TAG:-none}"
+            echo "- Version: $VERSION (versionCode $CODE)"
+            echo "- NewPipeExtractor: pinned $NP_PINNED, latest ${NP_LATEST:-unknown}, in last Play build ${LAST_NP:-none}"
+            echo "- Build: $BUILD, upload: $UPLOAD (track $TRACK), record only: $RECORD"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$RECORD" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            MSG="$(printf 'KS Music %s (recorded as uploaded manually)\n\nNewPipeExtractor: %s\nCommit: %s\n' "$VERSION" "${NP_LATEST:-$NP_PINNED}" "$(git rev-parse HEAD)")"
+            git tag -a "play-$VERSION" -m "$MSG"
+            git push origin "play-$VERSION"
+            echo "Recorded play-$VERSION." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      CODE: ${{ needs.plan.outputs.code }}
+      TRACK: ${{ needs.plan.outputs.track }}
+      UPLOAD: ${{ needs.plan.outputs.upload }}
+      NP_LATEST: ${{ needs.plan.outputs.np_latest }}
+      NP_PINNED: ${{ needs.plan.outputs.np_pinned }}
+    steps:
+      - name: Checkout playstore branch
+        uses: actions/checkout@v4
+        with:
+          ref: playstore
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The repo has no gradlew / wrapper jar, so install Gradle directly.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Prepare signing keys
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # debug.keystore is gitignored but referenced by app/build.gradle.kts
+          keytool -genkeypair -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          # Upload key: alias must be "upload" (see app/build.gradle.kts). Same secrets as the APK workflow.
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Signing: upload key from repository secrets." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$UPLOAD" = "true" ]; then
+            echo "::error::Signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are missing. Refusing to upload a bundle signed with a temporary key."
+            exit 1
+          else
+            PW="$(openssl rand -hex 16)"
+            echo "::add-mask::$PW"
+            keytool -genkeypair -keystore my-upload-key.jks -storepass "$PW" \
+              -alias upload -keypass "$PW" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=KS Music,O=KS Music,C=US"
+            echo "STORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "Signing: TEMPORARY key (test build, not uploaded)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # These edits exist only inside the CI runner; the repo files are not changed.
+      - name: Apply version and latest NewPipeExtractor (CI only)
+        run: |
+          set -euo pipefail
+          sed -i -E "s/^( *versionCode = )[0-9]+/\1${CODE}/; s/^( *versionName = )\"[^\"]*\"/\1\"${VERSION}\"/" app/build.gradle.kts
+          grep -q "versionName = \"${VERSION}\"" app/build.gradle.kts || { echo "::error::Could not set versionName in app/build.gradle.kts"; exit 1; }
+          grep -q "versionCode = ${CODE}" app/build.gradle.kts || { echo "::error::Could not set versionCode in app/build.gradle.kts"; exit 1; }
+
+          NP_USE="${NP_LATEST:-$NP_PINNED}"
+          sed -i -E "s/^(newPipeExtractor = )\"[^\"]*\"/\1\"${NP_USE}\"/" gradle/libs.versions.toml
+          grep -q "newPipeExtractor = \"${NP_USE}\"" gradle/libs.versions.toml || { echo "::error::Could not set newPipeExtractor in libs.versions.toml"; exit 1; }
+          echo "NP_USE=$NP_USE" >> "$GITHUB_ENV"
+          echo "Version $VERSION ($CODE), NewPipeExtractor $NP_USE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build release bundle (AAB)
+        run: |
+          set +e
+          gradle :app:bundleRelease --stacktrace
+          STATUS=$?
+          if [ $STATUS -ne 0 ] && [ "$NP_USE" != "$NP_PINNED" ]; then
+            echo "::warning::Build failed with NewPipeExtractor $NP_USE. Retrying with the pinned version $NP_PINNED."
+            sed -i -E "s/^(newPipeExtractor = )\"[^\"]*\"/\1\"${NP_PINNED}\"/" gradle/libs.versions.toml
+            echo "NP_USE=$NP_PINNED" >> "$GITHUB_ENV"
+            NP_USE="$NP_PINNED"
+            echo "Fell back to pinned NewPipeExtractor $NP_PINNED" >> "$GITHUB_STEP_SUMMARY"
+            gradle :app:bundleRelease --stacktrace
+            STATUS=$?
+          fi
+          exit $STATUS
+
+      - name: Collect AAB
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB"
+          mkdir -p dist
+          cp "$AAB" "dist/$AAB_NAME"
+          ls -lh dist
+          {
+            echo "### Bundle signing certificate (this must match the Play upload key)"
+            echo '```'
+            keytool -printcert -jarfile "dist/$AAB_NAME" | grep -E 'Owner|SHA1|SHA256' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KS-Music-playstore-${{ needs.plan.outputs.version }}
+          path: dist/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check Google Play credentials
+        if: env.UPLOAD == 'true'
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "::error::Secret PLAY_SERVICE_ACCOUNT_JSON is missing."
+            exit 1
+          fi
+
+      - name: Write release notes
+        if: env.UPLOAD == 'true'
+        run: |
+          mkdir -p whatsnew
+          printf 'KS Music %s\n\nImprovements and stability fixes.\n' "$VERSION" > whatsnew/whatsnew-en-US
+
+      - name: Upload to Google Play
+        if: env.UPLOAD == 'true'
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: dist/${{ env.AAB_NAME }}
+          releaseName: KS Music ${{ needs.plan.outputs.version }}
+          track: ${{ needs.plan.outputs.track }}
+          status: completed
+          whatsNewDirectory: whatsnew
+
+      - name: Record the Play release (git tag)
+        if: env.UPLOAD == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          MSG="$(printf 'KS Music %s (Google Play, %s track)\n\nNewPipeExtractor: %s\nCommit: %s\n' "$VERSION" "$TRACK" "$NP_USE" "$(git rev-parse HEAD)")"
+          git tag -a "play-$VERSION" -m "$MSG"
+          git push origin "play-$VERSION"
+          echo "### Uploaded play-$VERSION to the $TRACK track" >> "$GITHUB_STEP_SUMMARY"
