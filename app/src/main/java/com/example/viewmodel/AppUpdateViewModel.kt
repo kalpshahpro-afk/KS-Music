@@ -71,6 +71,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
     private var downloadJob: Job? = null
 
     fun cleanupStaleApks() {
+        if (!AppUpdateConfig.IN_APP_UPDATES_ENABLED) return
         viewModelScope.launch(Dispatchers.IO) {
             repository.cleanupUpdatesDir()
         }
@@ -81,6 +82,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
      * Respects the user's "Auto-check on launch" toggle (default ON) and the 12-hour throttle.
      */
     fun maybeAutoCheckOnLaunch(isForeground: Boolean) {
+        if (!AppUpdateConfig.IN_APP_UPDATES_ENABLED) return
         if (!isForeground) return
         if (!autoCheckTriggered.compareAndSet(false, true)) return
 
@@ -102,6 +104,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun runCheck(userInitiated: Boolean) {
+        if (!AppUpdateConfig.IN_APP_UPDATES_ENABLED) return
         if (checkJob?.isActive == true) return
         checkJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -166,6 +169,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun startDownloadAndInstall() {
+        if (!AppUpdateConfig.IN_APP_UPDATES_ENABLED) return
         val release = _uiState.value.availableRelease ?: return
         if (downloadJob?.isActive == true) return
 

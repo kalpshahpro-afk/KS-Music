@@ -22,6 +22,13 @@ object AppUpdateConfig {
     const val REPO = "KS-Music"
     const val ASSET_NAME = "KS-Music.apk"
 
+    /**
+     * Google Play build: apps distributed through Google Play must not update themselves, so the
+     * GitHub-release updater (version check, APK download, package-installer hand-off) is disabled.
+     * The `main` branch has this set to `true` for the sideloaded GitHub APK.
+     */
+    const val IN_APP_UPDATES_ENABLED = false
+
     const val REPO_URL = "https://github.com/$OWNER/$REPO"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
     const val DIRECT_DOWNLOAD_URL = "https://github.com/$OWNER/$REPO/releases/latest/download/$ASSET_NAME"

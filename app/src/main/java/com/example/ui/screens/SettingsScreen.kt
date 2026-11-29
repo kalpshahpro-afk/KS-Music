@@ -943,7 +943,11 @@ fun SettingsScreen(
                         )
                         Text(
                             text = appUpdateUiState.statusMessage
-                                ?: "Self-hosted GitHub Releases updates",
+                                ?: if (AppUpdateConfig.IN_APP_UPDATES_ENABLED) {
+                                    "Self-hosted GitHub Releases updates"
+                                } else {
+                                    "Updates are delivered through Google Play"
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (appUpdateUiState.hasAvailableUpdate) {
                                 lighting.specularHighlight
@@ -961,82 +965,85 @@ fun SettingsScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                // Hidden in the Google Play build: Play delivers updates, the app must not update itself.
+                if (AppUpdateConfig.IN_APP_UPDATES_ENABLED) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(lighting.primaryGlow.copy(alpha = 0.22f))
-                            .border(1.dp, lighting.specularHighlight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .clickable(
-                                enabled = !appUpdateUiState.isChecking,
-                                onClick = onCheckForUpdatesClick
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(lighting.primaryGlow.copy(alpha = 0.22f))
+                                .border(1.dp, lighting.specularHighlight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable(
+                                    enabled = !appUpdateUiState.isChecking,
+                                    onClick = onCheckForUpdatesClick
+                                )
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .testTag("settings_check_updates_btn"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Check for updates",
+                                tint = lighting.specularHighlight,
+                                modifier = Modifier.size(18.dp)
                             )
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
-                            .testTag("settings_check_updates_btn"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = "Check for updates",
-                            tint = lighting.specularHighlight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (appUpdateUiState.hasAvailableUpdate) "Update Ready" else "Check for updates",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LuminousWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (appUpdateUiState.hasAvailableUpdate) "Update Ready" else "Check for updates",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = LuminousWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ElevatedGlassSurface.copy(alpha = 0.85f))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onOpenUrlInBrowser(AppUpdateConfig.DIRECT_DOWNLOAD_URL)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .testTag("settings_download_latest_btn"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInBrowser,
+                                contentDescription = "Download latest APK in browser",
+                                tint = lighting.specularHighlight,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Download latest",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = LuminousWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ElevatedGlassSurface.copy(alpha = 0.85f))
-                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
-                            .clickable {
-                                onOpenUrlInBrowser(AppUpdateConfig.DIRECT_DOWNLOAD_URL)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
-                            .testTag("settings_download_latest_btn"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInBrowser,
-                            contentDescription = "Download latest APK in browser",
-                            tint = lighting.specularHighlight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Download latest",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LuminousWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    HorizontalDivider(color = Color(0x20FFFFFF))
+
+                    SettingsToggleRow(
+                        icon = Icons.Rounded.SystemUpdate,
+                        title = "Auto-check on launch",
+                        subtitle = "Checks GitHub at most once every 12 hours while the app is open. Never runs in the background.",
+                        checked = settings.autoCheckUpdates,
+                        onCheckedChange = onSetAutoCheckUpdates,
+                        testTag = "settings_auto_check_updates_toggle"
+                    )
                 }
-
-                HorizontalDivider(color = Color(0x20FFFFFF))
-
-                SettingsToggleRow(
-                    icon = Icons.Rounded.SystemUpdate,
-                    title = "Auto-check on launch",
-                    subtitle = "Checks GitHub at most once every 12 hours while the app is open. Never runs in the background.",
-                    checked = settings.autoCheckUpdates,
-                    onCheckedChange = onSetAutoCheckUpdates,
-                    testTag = "settings_auto_check_updates_toggle"
-                )
 
                 HorizontalDivider(color = Color(0x20FFFFFF))
 

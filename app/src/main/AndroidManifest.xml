@@ -6,10 +6,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Used strictly by ExoPlayer setWakeMode(WAKE_MODE_LOCAL / WAKE_MODE_NETWORK); zero manual wake locks -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Used strictly for opt-in online features (LRCLIB synced lyrics lookup, YT Music, in-app update check) -->
+    <!-- Used strictly for opt-in online features (LRCLIB synced lyrics lookup, YT Music) -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Used strictly for self-hosted GitHub Releases APK updates via FileProvider -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".KsMusicApplication"
@@ -59,16 +57,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/ks_music_widget_info" />
         </receiver>
-
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 
 </manifest>
