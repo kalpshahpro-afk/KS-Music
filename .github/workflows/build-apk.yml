@@ -257,6 +257,7 @@ jobs:
 
           # Keep only the newest releases
           gh release list --limit 200 --json tagName -q '.[].tagName' \
+            | { grep -E '^v[0-9]' || true; } \
             | tail -n +$((KEEP_RELEASES + 1)) \
             | while read -r TAG; do
                 gh release delete "$TAG" --yes --cleanup-tag
