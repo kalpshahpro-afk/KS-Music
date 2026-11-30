@@ -10,7 +10,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.example.R
 import com.example.data.TrackEntity
-import com.example.ytmusic.OkHttpNewPipeDownloader
+import com.example.util.AppHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -63,9 +63,9 @@ object AlbumArtLightingExtractor {
                     !track.thumbnailUrl.isNullOrBlank() -> {
                         val req = Request.Builder()
                             .url(track.thumbnailUrl)
-                            .header("User-Agent", OkHttpNewPipeDownloader.USER_AGENT)
+                            .header("User-Agent", AppHttp.USER_AGENT)
                             .build()
-                        OkHttpNewPipeDownloader.sharedClient.newCall(req).execute().use { resp ->
+                        AppHttp.sharedClient.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) null
                             else {
                                 val bytes = resp.body?.bytes() ?: return@use null

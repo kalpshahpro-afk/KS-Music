@@ -2,7 +2,7 @@ package com.example.update
 
 import android.content.Context
 import com.example.BuildConfig
-import com.example.ytmusic.OkHttpNewPipeDownloader
+import com.example.util.AppHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -146,7 +146,7 @@ class AppUpdateRepository(private val context: Context) {
                 .header("User-Agent", "KS-Music/${currentVersion}")
                 .build()
 
-            OkHttpNewPipeDownloader.sharedClient.newCall(request).execute().use { response ->
+            AppHttp.sharedClient.newCall(request).execute().use { response ->
                 when (response.code) {
                     404 -> return@withContext UpdateCheckResult.Error(
                         "No published releases found yet."
@@ -198,7 +198,7 @@ class AppUpdateRepository(private val context: Context) {
                 .header("User-Agent", "KS-Music/${BuildConfig.VERSION_NAME}")
                 .build()
 
-            OkHttpNewPipeDownloader.sharedClient.newCall(request).execute().use { response ->
+            AppHttp.sharedClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext ApkDownloadResult.Error(
                         if (response.code == 404) {

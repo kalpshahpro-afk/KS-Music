@@ -34,7 +34,7 @@ import com.example.MainActivity
 import com.example.data.AudioSettingsStore
 import com.example.data.KsMusicDatabase
 import com.example.data.QueueItemEntity
-import com.example.ytmusic.OkHttpNewPipeDownloader
+import com.example.util.AppHttp
 import com.example.ytmusic.YT_URI_SCHEME
 import com.example.ytmusic.YouTubeExtractionException
 import com.example.ytmusic.YouTubeMusicExtractorService
@@ -131,8 +131,8 @@ class KsMusicPlaybackService : MediaSessionService() {
         // Lazy ResolvingDataSource: intercepts yt://VIDEO_ID URIs on ExoPlayer's background IO loader
         // thread, resolves the best audio-only stream via NewPipeExtractor (with short in-memory cache),
         // and streams over OkHttp through the exact same DSP & playback pipeline as local files.
-        val okHttpDataSourceFactory = OkHttpDataSource.Factory(OkHttpNewPipeDownloader.sharedClient)
-            .setUserAgent(OkHttpNewPipeDownloader.USER_AGENT)
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(AppHttp.sharedClient)
+            .setUserAgent(AppHttp.USER_AGENT)
         val upstreamFactory = DefaultDataSource.Factory(this, okHttpDataSourceFactory)
         val resolvingDataSourceFactory = ResolvingDataSource.Factory(upstreamFactory) { dataSpec: DataSpec ->
             if (dataSpec.uri.scheme == YT_URI_SCHEME) {

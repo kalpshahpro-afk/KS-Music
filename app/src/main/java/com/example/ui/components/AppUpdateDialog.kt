@@ -221,15 +221,6 @@ fun OpenSourceLicensesDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 LicenseEntry(
-                    name = "NewPipeExtractor (v0.27.1)",
-                    license = "GNU General Public License v3.0 (GPLv3)",
-                    details = "Maintained by TeamNewPipe (github.com/TeamNewPipe/NewPipeExtractor). " +
-                        "Used strictly for the opt-in, disabled-by-default experimental YouTube Music feature. " +
-                        "Distributing builds that include NewPipeExtractor requires compliance with GNU GPLv3, " +
-                        "including providing corresponding source code and license text."
-                )
-                HorizontalDivider(color = Color(0x20FFFFFF))
-                LicenseEntry(
                     name = "AndroidX Media3 / ExoPlayer",
                     license = "Apache License 2.0",
                     details = "Audio playback engine, MediaSessionService, and gapless PCM pipeline."

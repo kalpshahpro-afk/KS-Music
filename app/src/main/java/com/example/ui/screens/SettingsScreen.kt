@@ -141,7 +141,6 @@ fun SettingsScreen(
         mutableStateOf(settings.artistSeparatorsRaw)
     }
     var showLinkDialog by remember { mutableStateOf(false) }
-    var showYtDisclaimerDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     val activeLinkedProfile = remember(activeOutput, outputProfiles) {
         outputProfiles.find { it.outputKey == activeOutput.outputKey }
@@ -695,41 +694,6 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // EXPERIMENTAL STREAMING SECTION (YouTube Music Opt-In)
-        SettingsSectionLabel(text = "EXPERIMENTAL")
-        GlassmorphicCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            cornerRadius = 20.dp,
-            bloomCorner = GlassBloomCorner.TOP_RIGHT,
-            bloomIntensity = 0.55f
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SettingsToggleRow(
-                    icon = Icons.Rounded.CloudQueue,
-                    title = "Enable YouTube Music (experimental)",
-                    subtitle = "Opt-in only (off by default). Adds a YT Music tab in Library using NewPipeExtractor (GPLv3) for personal sideloaded use.",
-                    checked = settings.youtubeMusicEnabled,
-                    onCheckedChange = { enable ->
-                        if (enable && !settings.youtubeMusicDisclaimerAccepted) {
-                            showYtDisclaimerDialog = true
-                        } else {
-                            onSetYoutubeMusicEnabled(enable)
-                        }
-                    },
-                    testTag = "settings_youtube_music_toggle"
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
         // PERFORMANCE & VISUALS SECTION
         SettingsSectionLabel(text = "PERFORMANCE")
         GlassmorphicCard(
@@ -1070,7 +1034,7 @@ fun SettingsScreen(
                             color = LuminousWhite
                         )
                         Text(
-                            text = "Includes NewPipeExtractor v0.27.1 (GPLv3), Media3, Jetpack, OkHttp, and Coil",
+                            text = "Includes Media3, Jetpack, OkHttp, and Coil",
                             style = MaterialTheme.typography.bodySmall,
                             color = SecondaryInk
                         )
@@ -1124,57 +1088,6 @@ fun SettingsScreen(
             },
             onUnlink = {
                 onUnlinkOutputProfile(activeOutput.outputKey, activeOutput.displayName)
-            }
-        )
-    }
-
-    if (showYtDisclaimerDialog) {
-        AlertDialog(
-            onDismissRequest = { showYtDisclaimerDialog = false },
-            containerColor = com.example.ui.theme.MidnightSlate,
-            titleContentColor = LuminousWhite,
-            textContentColor = SecondaryInk,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = lighting.specularHighlight,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Experimental YouTube Music",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            text = {
-                Text(
-                    text = "This is an unofficial, experimental integration powered by NewPipeExtractor (GPLv3). " +
-                        "It is intended strictly for personal sideloaded use and may stop working whenever YouTube changes its APIs. " +
-                        "When disabled, KS Music stays completely offline.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SecondaryInk
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showYtDisclaimerDialog = false
-                        onAcceptYoutubeMusicDisclaimerAndEnable()
-                    },
-                    modifier = Modifier.testTag("yt_disclaimer_accept")
-                ) {
-                    Text("I Understand, Enable", color = lighting.specularHighlight)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showYtDisclaimerDialog = false },
-                    modifier = Modifier.testTag("yt_disclaimer_cancel")
-                ) {
-                    Text("Cancel", color = SecondaryInk)
-                }
             }
         )
     }

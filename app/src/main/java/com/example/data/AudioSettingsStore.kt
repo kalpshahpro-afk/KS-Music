@@ -143,7 +143,7 @@ class AudioSettingsStore(private val context: Context) {
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
             skipSilenceEnabled = prefs[Keys.SKIP_SILENCE_ENABLED] ?: false,
-            youtubeMusicEnabled = prefs[Keys.YOUTUBE_MUSIC_ENABLED] ?: false,
+            youtubeMusicEnabled = false, // YouTube features do not exist in the Google Play edition
             youtubeMusicDisclaimerAccepted = prefs[Keys.YOUTUBE_MUSIC_DISCLAIMER_ACCEPTED] ?: false,
             reduceEffects = prefs[Keys.REDUCE_EFFECTS] ?: defaultReduceEffects,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,

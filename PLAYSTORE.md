@@ -1,36 +1,27 @@
 # KS Music - Google Play branch (`playstore`)
 
-`main` is the sideloaded build: the APK on GitHub Releases that your website links to, with the in-app updater.
-`playstore` builds the **Google Play** version: same app, but it never updates itself (Google Play does that).
+`main` is the sideloaded build: the APK on GitHub Releases that your website links to (in-app updater + YouTube Music).
+`playstore` builds the **Google Play** edition. It is a different product on purpose:
 
 ## What is different from `main`
-- `AppUpdateConfig.IN_APP_UPDATES_ENABLED = false`: no GitHub update check, no APK download, no "Download latest" button, no auto-check toggle.
-- Removed the `REQUEST_INSTALL_PACKAGES` permission and the APK-install `FileProvider` (Google Play restricts both).
-- Settings shows "Updates are delivered through Google Play".
+- **No YouTube features.** No NewPipeExtractor dependency, no stream extraction, no downloading, no playlist import,
+  no YouTube share target. Google Play's Intellectual Property policy does not allow apps that download copyrighted content
+  without authorization. `ytmusic/*`, `YouTubeMusicViewModel` and the two YouTube UI files are empty, API-compatible placeholders.
+- **No in-app updater** (`AppUpdateConfig.IN_APP_UPDATES_ENABLED = false`), no install-APK permission or FileProvider.
+- A CI check fails the build if NewPipe/Rhino classes or YouTube endpoints ever appear in the bundle.
 
-Everything else is shared. To pick up new features: `git checkout playstore && git merge main`
-(conflicts can only happen in `AndroidManifest.xml`, `AppUpdateManager.kt`, `AppUpdateViewModel.kt` and `SettingsScreen.kt`).
+Merging `main` into `playstore` (`git merge main`): when Git reports conflicts in the files above, keep the `playstore` version.
+Never merge `playstore` into `main`.
 
-## Workflow: "Build Play Store AAB"
-File: `.github/workflows/build-playstore.yml` (lives on `main` because GitHub only runs schedules from the default branch; it always builds `playstore`).
+## Releasing for the Play Store publisher (no Google API needed)
+1. GitHub > Actions > **Build Play Store AAB** > Run workflow (leave "publish" on).
+2. It creates a pre-release `play-X.Y.Z` with `KS-Music-playstore.aab` attached (pre-releases never affect the website link
+   or the in-app updater). Versions bump the patch number each time, like the APK workflow.
+3. Send your friend the release link. They upload the `.aab` in Play Console > Test and release > Create new release.
+Pushes to `playstore` only build and verify the bundle (artifact kept 30 days); they do not publish.
 
-| Trigger | What happens |
-|---|---|
-| Push to `playstore` | Builds a signed `.aab` (artifact). Uploads to Play only if `PLAY_UPLOAD_ENABLED=true` and a first release exists. |
-| Nightly 03:47 UTC | If a new NewPipeExtractor release exists: build with it and upload (only when `PLAY_UPLOAD_ENABLED=true`). |
-| Manual run | Options: version, `upload`, `record`, `track`. |
-
-Versioning mirrors the APK workflow: patch bump each build, `versionCode = MAJOR*1000000 + MINOR*1000 + PATCH`.
-State is kept in git tags `play-X.Y.Z` (these never touch GitHub Releases or the in-app updater).
-
-### One-time setup
-1. Play Console: create the app (package `com.aistudio.ksmusic.vqrkmp`) and finish the store listing / App content forms.
-2. Run the workflow manually (upload off), download the `.aab` artifact and upload it **by hand** to the Internal testing track. Enrol in Play App Signing.
-3. Manual run with `record` on and the same version: this saves `play-X.Y.Z` as the baseline.
-4. Google Cloud: enable *Google Play Android Developer API*, create a service account + JSON key.
-5. Play Console > Users and permissions > invite the service account email, with release permissions for this app.
-6. GitHub > Settings > Secrets: add `PLAY_SERVICE_ACCOUNT_JSON` (the JSON key). The signing secrets are the same ones the APK workflow uses.
-7. GitHub > Settings > Variables: `PLAY_UPLOAD_ENABLED=true`, `PLAY_TRACK=internal` (switch to `production` when ready).
+Signing: the bundle is signed with your existing upload key (the same repository secrets as the APK workflow). Nobody needs the key:
+Play App Signing re-signs the app for users. Keep the same upload key for every future release.
 
 ## Store listing (copy/paste)
 **App name (30 max):** KS Music - Player & Equalizer
@@ -72,7 +63,7 @@ KS Music is open source. Source code: https://github.com/kalpshahpro-afk/KS-Musi
 
 **Category:** Music & Audio | **Tags:** music player, equalizer, offline music | **Ads:** No | **In-app purchases:** No
 
-## Privacy policy (host this on your website and paste the URL in Play Console)
+## Privacy policy (host on a website; paste the URL in Play Console)
 KS Music does not create accounts and does not collect, sell or share personal data. Music files you add stay on your device.
 When you turn on online lyrics, the song title, artist, album and duration are sent to LRCLIB (lrclib.net) to find lyrics.
 KS Music contains no advertising or analytics. You can delete all app data from Android Settings > Apps > KS Music > Storage.

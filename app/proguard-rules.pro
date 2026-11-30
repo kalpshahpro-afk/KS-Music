@@ -9,12 +9,7 @@
     public static int v(...);
 }
 
-# NewPipeExtractor & Mozilla Rhino JavaScript engine (required for YouTube signature deobfuscation)
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.** { *; }
--keep class org.schabi.newpipe.extractor.** { *; }
--dontwarn org.mozilla.javascript.**
--dontwarn org.schabi.newpipe.extractor.**
+# Optional classes referenced by some libraries
 -dontwarn javax.annotation.**
 -dontwarn javax.script.**
 -dontwarn java.lang.invoke.**
