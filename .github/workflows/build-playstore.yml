@@ -190,12 +190,14 @@ jobs:
           echo "Verified: the bundle contains no NewPipeExtractor classes and no YouTube endpoints." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload workflow artifact
+        # The pre-release below already carries the bundle, so a full artifact quota must not stop publishing.
+        continue-on-error: ${{ env.PUBLISH == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: KS-Music-playstore-${{ env.VERSION }}
           path: dist/*.aab
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
       - name: Publish pre-release for the Play Store publisher
         if: env.PUBLISH == 'true'
